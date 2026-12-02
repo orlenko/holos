@@ -7,6 +7,28 @@ by agents and humans. Where this file and older docs disagree, this file wins; f
 
 Read first: the `README.md` of each module you touch, then the doc sections its code cites.
 
+## Privacy
+
+The repository is public. Never copy meeting text, transcript lines, speaker or people names, vocabulary, or other
+user data into code, tests, fixtures, docs, commit messages, or PRs. Tests generate their own text and audio;
+opt-in tests that read private recordings get them from paths in `HOLOS_*` environment variables, never from
+files committed to the repository.
+Do not log transcript text, names, vocabulary or embeddings (`docs/conventions.md §1.5`).
+
+## Hard don'ts
+
+- Never play audio aloud (no `say` without `-o`, no `afplay`, no playback in tests). Render to files only.
+- Never write dictated text to the clipboard automatically. Only Copy actions the user chooses (Copy Result, Copy
+  Original, History's Copy) write it; a failed insertion returns `needsCopy` and waits for the user.
+- Never read or write the user's data folder (`~/Library/Application Support/Holos`) from tests or scripts; use
+  `scripts/test.sh`, which redirects both roots. One opt-in test reads from it today: `FluidDiarizerFixtureTests`
+  loads the installed speaker models from there unless `HOLOS_FIXTURE_MODELS_DIR` is set.
+- Never launch, kill, or rebuild the user's running app, and do not run `scripts/build-app.sh`,
+  `scripts/restart-app.sh` or `scripts/release-app.sh` unless the user asks. Do not record from the microphone or
+  trigger permission prompts.
+- Never change an on-disk format or a lock file name without a schema version bump and a reader for the old one.
+
+
 - The meeting design is split by topic into `docs/conventions.md` (section 1) and one file per feature in
   `docs/meeting/`. They mostly describe current behaviour (`docs/conventions.md §1.2` is a build plan, and some
   subsections still name the PR that built them). Their 5.x subsections come from the build plan but hold behaviour
@@ -19,63 +41,9 @@ Read first: the `README.md` of each module you touch, then the doc sections its 
 - `docs/architecture-roadmap.md` lists the planned structural changes and their status. Check it before
   starting structural work, and update its Status column in your PR.
 
-## Module map
+## Module boundaries
 
-Each target depends only on targets above it in this table (`Package.swift` is the source of truth). "May import"
-lists Holos targets, then notable system or package frameworks.
-
-| Target | Owns | Must not own | May import |
-|---|---|---|---|
-| [HolosCore](Sources/HolosCore/README.md) | Shared value types, `HolosJSON`, `HolosError`, `HolosPaths`, text processing (fixer, spoken code, seams, fillers, word list) | File I/O, locks, UI, engines | (none); Foundation, NaturalLanguage |
-| [HolosStorage](Sources/HolosStorage/README.md) | Every path and lock inside a `<id>.holos` folder, `AtomicFile`, `SessionArchive`, the speaker, profile, history, word-list and screen-context stores, `corrections.json`'s file and lock, deletion | Transcript interpretation, capture, UI | Core |
-| [HolosSpeech](Sources/HolosSpeech/README.md) | Apple `SpeechTranscriber`/`DictationTranscriber` adapter | Recording lifetime, session files, focus | Core; Speech, AVFoundation |
-| [HolosSynthesis](Sources/HolosSynthesis/README.md) | Voice inventory and selection, rendering, playback, audiobook writing, `ExclusivePublisher`, the natural voice catalog and pack install (`NaturalVoiceModels`) | Document loading, meetings, FluidAudio | Core; AVFoundation, CryptoKit |
-| [HolosContent](Sources/HolosContent/README.md) | Document and web extraction, the reading pipeline, the reading library and its files | Speech recognition, meetings | Core, Synthesis; AppKit, PDFKit, WebKit |
-| [HolosAudio](Sources/HolosAudio/README.md) | Microphone/system capture, chunk writing, track rendering, screen capture, power | Transcripts, speaker names, UI | Core, Storage; AVFoundation, CoreAudio, ScreenCaptureKit, IOKit |
-| [HolosDesktop](Sources/HolosDesktop/README.md) | Global hotkey, text insertion into other apps | Dictation logic, storage | Core; AppKit, ApplicationServices, Carbon |
-| [HolosDictation](Sources/HolosDictation/README.md) | `DictationController` (one utterance at a time), Run Again, on-device fix | Insertion, windows | Core, Audio, Speech; FoundationModels |
-| [HolosSpeakers](Sources/HolosSpeakers/README.md) | Pure speaker algorithms: alignment, runs, projection, carry-over, echo, recognition math, exports | Any file I/O, engines, names inferred from text | Core; Accelerate |
-| [HolosSpelling](Sources/HolosSpelling/README.md) | `SystemSpellChecker` (`NSSpellChecker`), which each executable installs as Core's `SpellChecking` | The questions asked of it (`Lexicon`, `DictationSeams`) | Core; AppKit |
-| [HolosMeeting](Sources/HolosMeeting/README.md) | Recorder workflow and state machine, `MeetingController`, post-processing, `ReviewSession`, summaries, people and voice profiles, import, catalog | AppKit, FluidAudio, WhisperKit, evaluation code, new path literals inside a session (existing ones: see below) | Core, Storage, Audio, Speech, Speakers; AVFoundation, Vision, NaturalLanguage |
-| [HolosDiarization](Sources/HolosDiarization/README.md) | The FluidAudio diarizer and Parakeet comparison adapters and their model install/verification | Being linked by the app | Core; FluidAudio |
-| [HolosWhisper](Sources/HolosWhisper/README.md) | WhisperKit deep transcription and model install | Being linked by the app | Core; WhisperKit, CoreML |
-| [HolosLlama](Sources/HolosLlama/README.md) | Tidy Up on Qwen through llama.cpp, and the model's install | Being linked by the app | Core; llama.cpp |
-| [HolosPocket](Sources/HolosPocket/README.md) | The Pocket TTS natural-voice backend (FluidAudio) and its pinned download and check | Being linked by the app; which voices are offered | Core, Synthesis; FluidAudio |
-| [HolosEvaluation](Sources/HolosEvaluation/README.md) | The reference evaluation behind `voiceislocal eval`: cloud and local runs, scoring, review | Being linked by the app; anything the recording path needs | Core, Storage, Audio, Speakers, Meeting; AVFoundation, CryptoKit |
-| [HolosAppModel](Sources/HolosAppModel/README.md) | The app's own decisions without AppKit (settings search, setup assistant flow, permission buttons, launch, Copy Result) | AppKit, controllers, anything another library or the CLI needs | Core |
-| [HolosApp](Sources/HolosApp/README.md) | AppKit views, windows, menus, wiring of controllers | Business logic, session-file layout, decoding CLI output by hand | All libraries except Diarization, Whisper, Pocket and Evaluation |
-| [HolosCLI](Sources/HolosCLI/README.md) | Argument parsing and printing over library `*Command` types | A second copy of workflow logic | All libraries except Desktop; ArgumentParser |
-
-Two library targets live under `Tests/` and only test targets depend on them: `HolosTestSupport` (HolosCore only)
-and `HolosSessionTestSupport` (adds HolosStorage); see `Tests/HolosTestSupport/README.md`.
-
-Known exceptions today (not precedents; do not add to them):
-
-- Session paths are also built outside HolosStorage: HolosEvaluation's `EvalPaths` (`eval/`, `derived/eval-cloud/`); and names inside a session in HolosMeeting:
-  `stop.request` (`RecordingWorkflow`), `control/<id>.json` (`RecorderChannel`), `derived/deep-<track>-16k.caf`
-  (`DeepTranscriptionStage`), `echo/frames-<hash>.bin` (`EchoAnalysisStage`), `exports/edited-<stamp>.<ext>`
-  (`SessionExports`).
-- `HolosApp` holds the dictation session, and 13 of its files import `HolosStorage`.
-- `CommandPrinted` (`HolosApp+Meeting.swift`) still reads the result line (`summary`, `message`, `runID`) of the
-  JSON that `session recover`, `diarize` and `delete` print (and `rename`, besides its typed outcome) as
-  `[String: Any]` with `JSONSerialization`. The other outputs the app reads (`doctor`, `deep-transcribe`,
-  `summarize`, `echo-analyze`) are decoded into their library types through `CommandRunner`.
-- `WebArticleExtractor` embeds several hundred lines of JavaScript in Swift strings (over the 50-line cap below).
-
-## Where new code goes
-
-- Pure algorithm over values: `HolosSpeakers` (speaker-related) or `HolosCore`. No I/O, no clocks, no globals.
-- A file inside a session folder: a `SessionPaths` function in `HolosStorage`, used through `AtomicFile`. Add no
-  new file-name literals for session files anywhere else (the existing ones are listed above).
-- A controller the app needs: an `@MainActor` class without AppKit in `HolosMeeting` or `HolosDictation`, so tests
-  can drive it. `HolosApp` gets the view and the wiring only.
-- A CLI command: the logic as a `*Command` type (with `Request`/`Outcome`) in the library; `HolosCLI` parses and
-  prints.
-- Anything that needs FluidAudio, WhisperKit or llama.cpp: `HolosDiarization`/`HolosWhisper`/`HolosPocket`/
-  `HolosLlama`, reached by the app only through a `voiceislocal` child process.
-- Evaluation and cloud comparison code: `HolosEvaluation` (of the products, only `HolosCLI` links it).
-- An app-only decision that needs no AppKit (what a settings row, the Setup Assistant or a menu item does):
-  `HolosAppModel`, tested in `HolosAppModelTests` without building the app.
+Read [Module boundaries and shared primitives](docs/module-boundaries.md) when moving code between targets, changing imports, or choosing a shared utility.
 
 ## Size caps
 
@@ -135,57 +103,6 @@ apply. In short:
 - No new `try?` on writes or removals. Throw, or log and report the leftover.
 - Give every await on a platform API that can hang a timeout, call `Task.checkCancellation()` in long loops, and
   publish nothing partial from cancelled work (`docs/conventions.md §1.3`).
-
-## Shared primitives (use these; do not write another)
-
-Exist today:
-
-- Session files: `SessionPaths`, `AtomicFile` (`write`, `create`, `append`, `readJSON`, `readIfPresent`,
-  `removeTree`), `AtomicFile.openFolder` (no symlink following; internal to HolosStorage), `SessionArchive`
-  (`openForMaintenance(at:lease:)`, `recover(at:lease:)`), `TranscriptPointer`.
-- Session folder names: `SessionPaths.folder(for:in:)` / `folderName(for:)` build `<id>.holos`;
-  `SessionPaths.parse(folderName:)` gives the ID of an `<uppercase UUID>.holos` name; `isSessionFolderName` (any
-  `<something>.holos`, renamed folders included) and `isListedSessionFolderName` (the same, not hidden) decide what
-  counts as a session folder.
-- Versioned JSON files: `VersionedFile<T: ValidatedDecodable>` (bounded read, newer `schemaVersion` refused before
-  decoding, `HolosJSON`, then `validate`). The transcript pointer and `SessionFiles`' transcript, `meeting.json` and
-  `postprocess.json` readers use it; the other versioned readers are not yet migrated (they share
-  `SchemaVersion.decode` or check the version by hand; `Sources/HolosStorage/README.md`).
-- Locks: `SessionArchive.acquireProcessingLease` / `ProcessingLease`, `withSpeakerLock`, `isProcessing`,
-  `SpeakerProfileStore.update`/`withLockedDatabase`. Maintenance writes go through
-  `SessionArchive.withMaintenanceArchive(at:lease:)`, which releases the writer lock however its body ends, not
-  through `openForMaintenance` and a manual `releaseLock()`.
-- JSON and errors: `HolosJSON` (session files and the HolosStorage stores; new persisted files use it too; the
-  exceptions today are listed in `docs/contracts.md` "Persistence"), `OpenStringCode` (growable codes),
-  `HolosError` (do not add cases; reasons travel in data).
-- Roots: `HolosPaths.sessions` (honours `HOLOS_DATA_DIR`), `HolosPaths.supportRoot` (honours `HOLOS_SUPPORT_DIR`).
-- Sessions: `SessionLocator.resolve` (ID or prefix to folder), `SessionCatalog.list`.
-- Child processes: `ProcessSpawner` (the `posix_spawn` helper every child of the app and libraries goes through;
-  close-on-exec default, own session). The one other spawn is `voiceislocal eval` running `/usr/bin/open`.
-- Running a background job on meetings (one at a time on this Mac, held back by meetings, Review and the
-  background job lock, stopped when a meeting starts, retried when turned down): a `BackgroundJobKind` run by
-  `BackgroundJobCoordinator` (HolosMeeting; final transcripts, echo analyses and summaries). `MeetingController`'s
-  automatic relabel keeps its own scheduler: it runs beside those jobs, not one at a time with them.
-- Running a `voiceislocal` command from the app and reading its output: `CommandRunner` (`start` returns a
-  `CommandHandle` to stop it with SIGTERM; `run` awaits it), which writes its output to `TemporaryArtifact`s,
-  decodes it off the main actor into a `CommandResult`, and removes the files. Decode into the library's own types:
-  `DoctorReport`, `PostProcessingRecord`, `SessionSummarizeCommand.Outcome`, `SessionEchoAnalyzeCommand.Outcome`,
-  `SessionRenameCommand.Outcome`. Long-running installs whose progress is read while they run (`setup --speakers`,
-  `setup --whisper`, `setup --natural-voices`) and the natural-voice `say` helper go through `MaintenanceLauncher`
-  directly.
-- Making a new transcript current, or carrying the speaker head over to it: `TranscriptPublisher.publish`
-  (HolosMeeting; the checks run under the writer and speaker locks, then one write order and its repair).
-- Exports: `SessionExports.regenerate(session:people:)`. Reading files: `ExclusivePublisher.publish`.
-- What the Review window showed when the person acted (word moves followed, words epoch, labels run):
-  `ReviewRevision`, from `ReviewSession.revision`. Edit fields, splits and joins carry it as one value, and the
-  session's `editWords`, `queueWordEdit`, `split`, `splitPlace` and `TypedEdit` take it as `seen`; do not add
-  another loose counter beside it.
-- Logging: `Logger(subsystem: "ca.orlenko.holos.app", category: …)`; categories and privacy rules in
-  `docs/conventions.md §1.5`.
-
-Planned, see the [architecture roadmap](docs/architecture-roadmap.md) (`docs/architecture-roadmap.md §3` and
-`docs/architecture-roadmap.md §6`; none of these exist yet, so do not reference them as if they did):
-`SessionGeneration` (derived-data stamps), `Drainable` (pending work at close and quit), a lock-token type.
 
 ## Tests
 
@@ -335,24 +252,3 @@ Do not report these rules from this file. Authors keep them; no script checks th
 - `Invariants:` blocks on stateful types;
 - use of the shared test helpers instead of local copies;
 - dates, PR numbers and history in docs and comments.
-
-## Privacy
-
-The repository is public. Never copy meeting text, transcript lines, speaker or people names, vocabulary, or other
-user data into code, tests, fixtures, docs, commit messages, or PRs. Tests generate their own text and audio;
-opt-in tests that read private recordings get them from paths in `HOLOS_*` environment variables, never from
-files committed to the repository.
-Do not log transcript text, names, vocabulary or embeddings (`docs/conventions.md §1.5`).
-
-## Hard don'ts
-
-- Never play audio aloud (no `say` without `-o`, no `afplay`, no playback in tests). Render to files only.
-- Never write dictated text to the clipboard automatically. Only Copy actions the user chooses (Copy Result, Copy
-  Original, History's Copy) write it; a failed insertion returns `needsCopy` and waits for the user.
-- Never read or write the user's data folder (`~/Library/Application Support/Holos`) from tests or scripts; use
-  `scripts/test.sh`, which redirects both roots. One opt-in test reads from it today: `FluidDiarizerFixtureTests`
-  loads the installed speaker models from there unless `HOLOS_FIXTURE_MODELS_DIR` is set.
-- Never launch, kill, or rebuild the user's running app, and do not run `scripts/build-app.sh`,
-  `scripts/restart-app.sh` or `scripts/release-app.sh` unless the user asks. Do not record from the microphone or
-  trigger permission prompts.
-- Never change an on-disk format or a lock file name without a schema version bump and a reader for the old one.
