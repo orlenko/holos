@@ -62,6 +62,7 @@ final class HolosAppDelegate: NSObject, NSApplicationDelegate {
     private let overlay = DictationOverlay()
     private var monitor: GlobalHotkeyMonitor?
     var controller: DictationController!
+    let startup = StartupProgressWindow()
     /// Meeting recording controls (HolosApp+Meeting.swift, docs/meeting/app-controls.md §5.8).
     let meeting = MeetingAppState()
     /// In-app updates (HolosApp+Updates.swift).
@@ -201,13 +202,13 @@ final class HolosAppDelegate: NSObject, NSApplicationDelegate {
     /// The language snapshot, derived pickers and coalesced asset requests (invariants 1–3).
     let dictationLanguageState = DictationLanguageState()
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        AccurateDictationWorker.removeAbandonedCaptures()
-        applyAppearance()  // before any window opens
+    func finishLaunching(dictationEnabled: Bool, destination: SetupAssistantLaunch,
+                         initialCorrections: Result<CorrectionList, any Error>, watcher: FolderWatcher?) {
         controller = DictationController(locale: locale) { [weak self] update in self?.receive(update) }
         overlay.setOpacity(previewOpacity)
-        do { corrections = try CorrectionList.load(from: CorrectionList.defaultURL) }
-        catch {
+        switch initialCorrections {
+        case .success(let initial): corrections = initial
+        case .failure:
             correctionsWritable = false
             message = "Could not read corrections.json; corrections are off until it is fixed or removed."
         }
@@ -217,18 +218,8 @@ final class HolosAppDelegate: NSObject, NSApplicationDelegate {
         // in the background (read now, so the first dictation has them).
         peopleNames.refresh()
         controller.seamTerms = { [weak self] in self?.dictationSeamTerms() ?? [] }
-        let folder = CorrectionList.defaultURL.deletingLastPathComponent()
-        correctionsWatcher = FolderWatcher(folder: folder) { [weak self] in
-            MainActor.assumeIsolated {
-                self?.reloadCorrectionsIfChanged()
-                // words.json lives in the same folder (`voiceislocal eval apply --add-vocabulary`, `voiceislocal words`).
-                self?.refreshWordList()
-            }
-        }
-        // Read both again now the watch is on: a change made between the first read and the watch (an `eval apply`
-        // finishing then) would otherwise wait for the next change in the folder.
-        reloadCorrectionsIfChanged()
-        refreshWordList()
+        correctionsWatcher = watcher
+        if startup.correctionsChangedWhileLoading { reloadCorrectionsIfChanged() }
         controller.frameTap = { [weak self] id, frame in
             self?.overlay.hear(frame)
             if let audio = self?.historyAudio, audio.id == id { audio.writer.append(frame) }
@@ -263,19 +254,7 @@ final class HolosAppDelegate: NSObject, NSApplicationDelegate {
         })
         // Follow any existing recorder; its lifecycle is independent of dictation.
         setUpMeetings()
-        let dictationEnabled = UserDefaults.standard.bool(forKey: "dictationEnabled")
-        // Before the assistant's window opens, so it shows the downloads it started before a quit or its reopen.
-        resumeSetupAssistantWork(dictationEnabled: dictationEnabled)
-        // First launch opens the Setup Assistant; later launches open Settings in the main window while dictation is
-        // off, else the main window when Settings › General says so (on Meetings while one records).
-        // The window opens first, so an enable that fails leaves it in front instead of opening Setup over it.
-        switch setupAssistantLaunch(dictationEnabled: dictationEnabled) {
-        case .assistant: showSetupAssistant(verify: false)
-        case .verify: showSetupAssistant(verify: true)
-        case .markDone, .normal: if dictationEnabled { openMainWindowAtLaunch() } else { showSetup() }
-        }
-        if dictationEnabled { enable() }
-        startUpdates()
+        openLaunchDestination(destination, dictationEnabled: dictationEnabled)
     }
 
     /// Closing the last window never quits: Voice is Local lives in the menu bar, and dictation, meeting recordings,
@@ -300,6 +279,7 @@ final class HolosAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        startup.task?.cancel()
         if reopenAfterQuit { reopenOnceExited() }
         enableTask?.cancel(); assetTask?.cancel(); overlayHideTask?.cancel(); resultExpiryTask?.cancel()
         setupRefreshTask?.cancel(); assistantRefreshTask?.cancel(); stopNaturalVoiceHelpers()
@@ -1264,6 +1244,12 @@ final class HolosAppDelegate: NSObject, NSApplicationDelegate {
         guard list != corrections || !correctionsWritable else { return }
         correctionsWritable = true
         adoptCorrections(list)
+    }
+
+    func dictationFilesChanged() {
+        guard controller != nil else { startup.correctionsChangedWhileLoading = true; return }
+        reloadCorrectionsIfChanged()
+        refreshWordList()
     }
 
     /// The next dictation's contextual strings: the word list, then the words of learned corrections. A dictation

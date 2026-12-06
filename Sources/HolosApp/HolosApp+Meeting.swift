@@ -142,7 +142,6 @@ extension HolosAppDelegate: NSMenuDelegate {
         }
         meeting.controller = controller
         meeting.maintenance = maintenance
-        Self.sweepCommandOutputs()
         controller.attachOnLaunch()
         refreshSpeakerModels()
         setUpDeepTranscription()
@@ -1616,12 +1615,6 @@ extension HolosAppDelegate: NSMenuDelegate {
     /// A private temporary file name for the output of a command `CommandRunner` does not run: a model install, whose
     /// progress is read while it runs.
     static func temporaryFile(_ kind: String) -> URL { TemporaryArtifact(kind: kind).url }
-
-    /// Removes command outputs an app that quit or crashed left behind (older than an hour).
-    private static func sweepCommandOutputs() {
-        ProcessSpawner.removeStaleFiles(in: FileManager.default.temporaryDirectory, prefix: TemporaryArtifact.prefix,
-                                        olderThan: Date().addingTimeInterval(-3_600))
-    }
 
     static func removeFile(_ url: URL) { ProcessSpawner.removeRegularFile(url) }
 

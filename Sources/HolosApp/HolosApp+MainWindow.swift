@@ -105,8 +105,8 @@ extension HolosAppDelegate {
     /// A launch the Setup Assistant and Settings (dictation off) left alone: the main window opens when the setting
     /// is on, on Meetings while a meeting records (the app reattached to it), else on the section it last showed.
     /// A manual launch is the user asking for the app, so the window comes forward like any app's.
-    func openMainWindowAtLaunch() {
-        guard openWindowAtLaunch else { return }
+    func openMainWindowAtLaunch(force: Bool = false) {
+        guard force || openWindowAtLaunch else { return }
         let name = MainWindowLaunch.section(
             lastUsed: UserDefaults.standard.string(forKey: MainWindowLaunch.lastSectionKey),
             known: Set(MainSection.allCases.map(\.storageName)),
@@ -181,6 +181,11 @@ extension HolosAppDelegate {
     /// included) brings back the main window: restored from the Dock when minimised, else opened on the section it
     /// last showed. With the main window on screen, AppKit's own handling brings the app forward.
     @objc func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if startup.isLoading {
+            startup.reopenRequested = true
+            showStartupProgress()
+            return false
+        }
         if let mainWindow, mainWindow.isMiniaturized {
             mainWindow.restoreFromDock()
             return false

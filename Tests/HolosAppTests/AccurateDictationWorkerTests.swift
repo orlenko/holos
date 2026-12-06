@@ -135,7 +135,7 @@ func accurateDictationFailureHidesHelperDiagnosticsAndDiscardsAudio(code: Int32)
     #expect(launcher.runningPIDs.isEmpty)
 }
 
-@Test @MainActor func accurateDictationRecoversAbandonedScratchAndKeepsLiveCaptures() throws {
+@Test func accurateDictationRecoversAbandonedScratchAndKeepsLiveCaptures() throws {
     let temp = try TemporaryDirectory()
     defer { temp.remove() }
     let abandoned = temp.url.appendingPathComponent("holos-dictation-\(Int32.max)-\(UUID().uuidString)")
@@ -145,7 +145,6 @@ func accurateDictationFailureHidesHelperDiagnosticsAndDiscardsAudio(code: Int32)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
     }
     AccurateDictationWorker.removeAbandonedCaptures(in: temp.url)
-    AccurateDictationWorker.finishCleanupAtQuit()
     #expect(!FileInspection.exists(abandoned))
     #expect(FileInspection.exists(active))
     #expect(FileInspection.exists(unrelated))

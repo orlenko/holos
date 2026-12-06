@@ -173,7 +173,7 @@ struct MeetingControllerTuning: Sendable {
     /// the automatic relabel every 30 s. Derives the naming offer, which covers meetings labelled while Holos was not
     /// running.
     public func attachOnLaunch() {
-        sweepStaleVocabularyFiles()
+        scheduleStaleVocabularyCleanup()
         // Forgets the saved recorders of an earlier run that have ended.
         _ = launchedRecordersStillRun()
         rescan()
@@ -681,9 +681,12 @@ struct MeetingControllerTuning: Sendable {
     }
 
     /// Removes `holos-vocabulary-*.json` files older than an hour: left by an app that crashed before cleaning up.
-    func sweepStaleVocabularyFiles() {
-        ProcessSpawner.removeStaleFiles(in: vocabularyDirectory, prefix: Self.vocabularyPrefix, suffix: ".json",
-                                        olderThan: now().addingTimeInterval(-Self.staleVocabularyAge))
+    private func scheduleStaleVocabularyCleanup() {
+        let (folder, prefix) = (vocabularyDirectory, Self.vocabularyPrefix)
+        let cutoff = now().addingTimeInterval(-Self.staleVocabularyAge)
+        Task.detached(priority: .utility) {
+            ProcessSpawner.removeStaleFiles(in: folder, prefix: prefix, suffix: ".json", olderThan: cutoff)
+        }
     }
 
     // MARK: - Automatic relabel

@@ -568,7 +568,7 @@ private final class ControllerHeartbeat {
     try await archive.finish(status: ArchiveStatus.complete)
 }
 
-@Test @MainActor func staleVocabularyFilesSwept() throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func staleVocabularyFilesSwept() async throws {
     let temp = try TemporaryDirectory("controller", permissions: 0o700)
     defer { temp.remove() }
     let folder = temp.url.appendingPathComponent("tmp", isDirectory: true)
@@ -599,8 +599,7 @@ private final class ControllerHeartbeat {
                                     vocabularyDirectory: folder)
     defer { controller.stopMonitoring() }
     controller.attachOnLaunch()
-    #expect(!exists(aside), "An interrupted removal is finished on launch.")
-    #expect(!exists(stale))
+    #expect(await eventually { !exists(aside) && !exists(stale) }, "Launch schedules the sweep and interrupted removal.")
     #expect(exists(fresh))
     #expect(exists(unrelated))
     #expect(exists(staleFolder), "Only regular files are swept.")
