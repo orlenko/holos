@@ -448,6 +448,8 @@ Assistant, meeting start panel, and dictation preview use separate windows.
 
 Launch and closing (`MainWindowLaunch`): the first launch opens the Setup Assistant (and
 the check after its reopen), and a launch with dictation off opens Settings, as before.
+When launch opens a window, an indeterminate **Starting Voice is Local…** panel shows
+while the app prepares it. Startup does not wait for temporary-file cleanup.
 Any other launch opens the main window when Settings › General › **Open the Voice is
 Local window when it starts** is on (UserDefaults `openWindowAtLaunch`, on by default):
 on Meetings while a meeting records or saves (the app reattached to it), else on the section the

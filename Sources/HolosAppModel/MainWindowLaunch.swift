@@ -15,6 +15,15 @@ public enum MainWindowLaunch {
     /// Whether the window opens at launch; the setting is on until the user turns it off.
     public static func opensWindow(saved: Bool?) -> Bool { saved ?? true }
 
+    /// A launch in the menu bar alone keeps the loading panel hidden.
+    public static func showsProgress(destination: SetupAssistantLaunch, dictationEnabled: Bool,
+                                     openWindowAtLaunch: Bool) -> Bool {
+        switch destination {
+        case .assistant, .verify: true
+        case .markDone, .normal: !dictationEnabled || openWindowAtLaunch
+        }
+    }
+
     /// The section a launch opens: Meetings while a meeting records (the app reattached to it), else the one the
     /// window last showed when this build knows it, else History.
     public static func section(lastUsed: String?, known: Set<String>, meetingRecording: Bool) -> String {

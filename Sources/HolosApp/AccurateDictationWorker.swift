@@ -14,7 +14,7 @@ import os
 /// 3. Every terminal path retires the worker once. Quit waits a bounded time for pending removals.
 @MainActor
 final class AccurateDictationWorker: AfterReleaseSpeech {
-    private static let folderPrefix = "holos-dictation-"
+    private nonisolated static let folderPrefix = "holos-dictation-"
     private static let files = DispatchQueue(label: "ca.orlenko.holos.accurate-dictation")
     nonisolated let modelName: String
     let folder: URL
@@ -94,24 +94,22 @@ final class AccurateDictationWorker: AfterReleaseSpeech {
         }
     }
 
-    /// Recover an interrupted cleanup after a crash or a bounded quit. Other running instances keep their audio.
-    static func removeAbandonedCaptures(in root: URL = FileManager.default.temporaryDirectory) {
-        let prefix = folderPrefix
-        files.async {
-            do {
-                for name in try FileManager.default.contentsOfDirectory(atPath: root.path) where name.hasPrefix(prefix) {
-                    let parts = name.dropFirst(prefix.count).split(separator: "-", maxSplits: 1)
-                    guard parts.count == 2, UUID(uuidString: String(parts[1])) != nil,
-                          let pid = pid_t(parts[0]), pid > 0, kill(pid, 0) == -1, errno == ESRCH else { continue }
-                    var info = stat()
-                    guard lstat(root.appendingPathComponent(name).path, &info) == 0,
-                          info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid() else { continue }
-                    try AtomicFile.removeTree([name], in: root)
-                }
-            } catch {
-                Logger(subsystem: "ca.orlenko.holos.app", category: "dictation")
-                    .error("Could not finish removing abandoned accurate dictation audio")
+    /// Recover interrupted cleanup on a utility worker so a directory scan cannot delay a current dictation.
+    /// Other running instances keep their audio.
+    nonisolated static func removeAbandonedCaptures(in root: URL) {
+        do {
+            for name in try FileManager.default.contentsOfDirectory(atPath: root.path) where name.hasPrefix(folderPrefix) {
+                let parts = name.dropFirst(folderPrefix.count).split(separator: "-", maxSplits: 1)
+                guard parts.count == 2, UUID(uuidString: String(parts[1])) != nil,
+                      let pid = pid_t(parts[0]), pid > 0, kill(pid, 0) == -1, errno == ESRCH else { continue }
+                var info = stat()
+                guard lstat(root.appendingPathComponent(name).path, &info) == 0,
+                      info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid() else { continue }
+                try AtomicFile.removeTree([name], in: root)
             }
+        } catch {
+            Logger(subsystem: "ca.orlenko.holos.app", category: "dictation")
+                .error("Could not finish removing abandoned accurate dictation audio")
         }
     }
 
