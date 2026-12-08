@@ -46,6 +46,7 @@ struct Record: AsyncParsableCommand {
         @Option(help: "Session output root (default: HOLOS_DATA_DIR or Application Support/Holos/Sessions).") var directory: String?
         @Option(help: "Automatically stop after this many seconds.") var duration: Double?
         @Flag(help: "Save audio without running speech recognition.") var recordOnly = false
+        @Flag(help: .hidden) var exportAudio = false
         @Flag(help: "Skip post-processing (speaker labels) after the recording.") var noPostprocess = false
         @Option(help: "Capture system audio only from this running application bundle ID.") var app: String?
         @Option(help: "The new session's ID, a UUID; no session with this ID may exist yet.") var sessionId: String?
@@ -72,6 +73,7 @@ struct Record: AsyncParsableCommand {
         var screen: Screen = .off
 
         mutating func validate() throws {
+            if exportAudio && !recordOnly { throw ValidationError("--export-audio requires --record-only.") }
             if let duration, !duration.isFinite || duration <= 0 { throw ValidationError("Duration must be positive and finite.") }
             if source == .microphone, app != nil { throw ValidationError("--app applies to system audio, not mic-only recording.") }
             if othersInRoom, source != .microphoneAndSystem {
@@ -98,7 +100,8 @@ struct Record: AsyncParsableCommand {
             // default) and refuses to start without it ("The built-in microphone is unavailable. Open the lid and try
             // again."); mic+system records the system default input, and without any input device system audio alone.
             // With --languages, the first is transcribed live, and every one again after the recording (docs/meeting/languages.md §4.14).
-            let (locale, languages) = await meetingLanguages.resolved(recognition)
+            let (locale, languages) = exportAudio ? (RecordingOptions.audioOnlyLocale, [])
+                : await meetingLanguages.resolved(recognition)
             let options = RecordingOptions(name: name ?? "Meeting", source: source, locale: locale,
                                            backend: recognition.backend, root: directory.map(fileURL) ?? HolosPaths.sessions,
                                            duration: duration, recordOnly: recordOnly, applicationBundleID: app,
@@ -108,7 +111,8 @@ struct Record: AsyncParsableCommand {
                                                ?? RecordingOptions.microphone(for: source),
                                            languages: languages,
                                            screen: ScreenCaptureTarget(rawValue: screen.rawValue),
-                                           nameSource: name == nil || defaultName ? .default : .user)
+                                           nameSource: name == nil || defaultName ? .default : .user,
+                                           exportAudio: exportAudio)
             let dependencies = RecordingDependencies.live(stop: SignalStopController(), reporter: ConsoleReporter(),
                 postProcess: noPostprocess || recordOnly ? nil : recordingPostProcessHook())
             let outcome = try await RecordingWorkflow.run(options, dependencies: dependencies)
@@ -117,6 +121,7 @@ struct Record: AsyncParsableCommand {
                 Console.error(message)
             }
             Console.error("Saved \(outcome.directory.path)")
+            if let warning = outcome.audioFileWarning { Console.error(warning) }
             // docs/conventions.md §1.4: 1 for failures (as before), 3 for saved audio with a warning.
             if !outcome.transcriptErrors.isEmpty {
                 throw HolosError.incomplete("Audio saved; transcription needs retry: \(outcome.transcriptErrors.joined(separator: "; ")).")
@@ -131,6 +136,7 @@ struct Record: AsyncParsableCommand {
             if let state = outcome.postProcessing?.state, state == .failed || state == .partial {
                 throw ExitCode(3)
             }
+            if outcome.audioFileWarning != nil { throw ExitCode(3) }
         }
 
         static func automaticStopExplanation(_ reason: StopReason) -> String? {

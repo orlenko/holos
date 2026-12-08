@@ -17,6 +17,10 @@ public struct RecordingOptions: Sendable, Equatable {
     public var duration: Double?
     /// Save audio without speech recognition.
     public var recordOnly: Bool
+    /// Also write a shareable media file. Applies only to an audio-only recording.
+    public var exportAudio: Bool
+    /// Metadata placeholder for a recording that does not run any recognition.
+    public static let audioOnlyLocale = "en-US"
     /// Capture system audio only from this application.
     public var applicationBundleID: String?
     /// Contextual strings for every speech session of this recording (§4.12), as `MeetingVocabulary.cleaned` keeps
@@ -51,8 +55,9 @@ public struct RecordingOptions: Sendable, Equatable {
                 vocabulary: [String] = [], sessionID: String? = nil, othersInRoom: Bool = false,
                 expectedSpeakers: Int? = nil, liveText: Bool = true, microphone: MicrophoneSelection? = nil,
                 languages: [String] = [], screen: ScreenCaptureTarget? = nil,
-                nameSource: MeetingNameSource = .user) {
+                nameSource: MeetingNameSource = .user, exportAudio: Bool = false) {
         self.nameSource = nameSource
+        self.exportAudio = exportAudio
         self.name = name; self.source = source; self.locale = locale; self.backend = backend; self.root = root
         self.duration = duration; self.recordOnly = recordOnly; self.applicationBundleID = applicationBundleID
         self.vocabulary = vocabulary; self.sessionID = sessionID; self.othersInRoom = othersInRoom
@@ -211,13 +216,16 @@ public struct RecordingOutcome: Sendable, Equatable {
     /// The hook's record; nil only when no hook was configured. A configured hook that could not run (the processing
     /// lease was held elsewhere or could not be taken) gives a `.failed` record whose message says why.
     public var postProcessing: PostProcessingRecord?
+    /// The original audio archive is saved, but the separate media file could not be made.
+    public var audioFileWarning: String?
 
     public init(sessionID: String, directory: URL, archiveStatus: String, stopReason: StopReason,
                 transcriptID: String? = nil, transcriptErrors: [String] = [],
-                postProcessing: PostProcessingRecord? = nil) {
+                postProcessing: PostProcessingRecord? = nil, audioFileWarning: String? = nil) {
         self.sessionID = sessionID; self.directory = directory; self.archiveStatus = archiveStatus
         self.stopReason = stopReason; self.transcriptID = transcriptID; self.transcriptErrors = transcriptErrors
         self.postProcessing = postProcessing
+        self.audioFileWarning = audioFileWarning
     }
 }
 

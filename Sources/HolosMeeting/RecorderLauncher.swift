@@ -74,6 +74,7 @@ import Synchronization
         if let expected = settings.expectedSpeakers { arguments += ["--expected-speakers", String(expected)] }
         if let vocabularyFile { arguments += ["--vocabulary-file", vocabularyFile.path] }
         if let screen = settings.screen { arguments += ["--screen", screen.rawValue] }
+        if settings.audioOnly { arguments += ["--record-only", "--export-audio"] }
         arguments += ["--no-live-text", "--directory", root.path]
         return arguments
     }
@@ -158,6 +159,7 @@ import Synchronization
             labelling.set()
             return await hook(session, lease, progress)
         }
+        if settings.audioOnly { dependencies.postProcess = nil }
         let exitWait = ExitStatusWait()
         dependencies.exitStatusWait = exitWait
         let exit = onExit
@@ -237,6 +239,7 @@ import Synchronization
     static func exitCode(_ outcome: RecordingOutcome) -> Int32 {
         if !outcome.transcriptErrors.isEmpty || outcome.stopReason == .captureFailed { return 1 }
         if [.diskLow, .sleepTimeout, .pauseTimeout].contains(outcome.stopReason) { return 3 }
+        if outcome.audioFileWarning != nil { return 3 }
         if let state = outcome.postProcessing?.state, state == .failed || state == .partial { return 3 }
         return 0
     }

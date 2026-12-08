@@ -184,7 +184,7 @@ extension HolosAppDelegate {
         // Reading the language can mean decoding a long meeting's transcript: off the main actor.
         Task { [weak self] in
             let transcribable = await Task.detached {
-                SessionDeepTranscribeCommand.languageProblem(session: directory) == nil
+                SessionDeepTranscribeCommand.canTranscribeAutomatically(session: directory)
             }.value
             defer {
                 self?.meeting.deep.deciding.remove(sessionID)
@@ -230,8 +230,7 @@ extension HolosAppDelegate {
                             sessionID: summary.id, path: summary.directory.path, createdAt: summary.createdAt,
                             finished: DeepTranscriptionSchedule.isFinished(summary.state,
                                                                            audioDeleted: summary.audioDeleted),
-                            transcribable: SessionDeepTranscribeCommand.languageProblem(session: summary.directory)
-                                == nil,
+                            transcribable: SessionDeepTranscribeCommand.canTranscribeAutomatically(session: summary.directory),
                             hasDeepTranscript: Self.hasDeepTranscript(summary.directory))
                     }
                     .sorted { $0.createdAt < $1.createdAt }

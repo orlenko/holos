@@ -115,6 +115,13 @@ public enum SessionDeepTranscribeCommand {
                                                       anyLanguage: false)
     }
 
+    /// An audio-only recording is transcribed only when the person explicitly asks for a pass.
+    public static func canTranscribeAutomatically(session: URL) -> Bool {
+        guard let manifest = try? SessionArchive.readManifest(at: session),
+              manifest.status != ArchiveStatus.audioOnly else { return false }
+        return languageProblem(session: session) == nil
+    }
+
     public static func cancellationMessage(before: String?, after: String?) -> String {
         if before == after {
             return before == nil ? "Cancelled. No transcript was made." : "Cancelled. The transcript was kept as it was."

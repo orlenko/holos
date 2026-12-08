@@ -905,7 +905,7 @@ final class MeetingsPane: NSViewController, NSTableViewDataSource, NSTableViewDe
             if table.selectedRowIndexes.count > 1 { NSSound.beep() }
             return
         }
-        showLive(sessionID: summary.id, directory: summary.directory)
+        openMeetingRow(summary)
     }
 
     @objc private func recover() { act(.recover, .recover) }
@@ -1272,7 +1272,7 @@ extension MeetingsPane: NSMenuDelegate {
 
     func fill(_ rootMenu: NSMenu, summary: SessionSummary) {
         let enabled = enabledActions(summary)
-        let open = NSMenuItem(title: "Open", action: #selector(openSelection), keyEquivalent: "")
+        let open = NSMenuItem(title: Self.openTitle(for: summary), action: #selector(openSelection), keyEquivalent: "")
         open.target = self
         rootMenu.addItem(open)
         let delete = NSMenuItem(title: "Delete Meeting…", action: #selector(deleteMeeting), keyEquivalent: "")

@@ -39,8 +39,9 @@ public enum SessionAudioComposition {
     /// - A chunk shorter than the manifest says is used up to its end, and only that much counts as inserted.
     /// - `async` because AVFoundation loads a file's tracks asynchronously (the synchronous accessors are deprecated);
     ///   it runs off the caller's actor and checks for cancellation per chunk.
-    public static func make(session: URL, manifest: SessionManifest) async throws -> sending AVMutableComposition {
-        try await build(session: session, manifest: manifest).composition
+    public static func make(session: URL, manifest: SessionManifest,
+                            requireReadableChunks: Bool = false) async throws -> sending AVMutableComposition {
+        try await build(session: session, manifest: manifest, requireReadableChunks: requireReadableChunks).composition
     }
 
     /// The review window's playback: the composition (`make`) and, when the session's echo analysis found echo
@@ -87,7 +88,7 @@ public enum SessionAudioComposition {
 
     /// `make`'s composition, the composition track of each session track that has audio in it, and where on the
     /// session timeline each track's audio was placed (in time order).
-    private static func build(session: URL, manifest: SessionManifest) async throws
+    private static func build(session: URL, manifest: SessionManifest, requireReadableChunks: Bool = false) async throws
         -> sending (composition: AVMutableComposition, tracks: [String: CMPersistentTrackID],
                     placed: [String: [Range<Double>]]) {
         let composition = AVMutableComposition()
@@ -106,7 +107,11 @@ public enum SessionAudioComposition {
                 try Task.checkCancellation()
                 // The asset is kept until its track is inserted: an AVAssetTrack does not keep its asset alive.
                 guard let (asset, source, available) = try await readableSource(chunk, session: session) else {
+                    if requireReadableChunks { throw HolosError.io("A saved audio chunk is unreadable.") }
                     continue
+                }
+                if requireReadableChunks && (available.lowerBound > 0 || available.upperBound < chunk.frameCount) {
+                    throw HolosError.io("A saved audio chunk is shorter than expected.")
                 }
                 defer { withExtendedLifetime(asset) {} }
                 guard let piece = placement.piece(for: chunk, available: available) else {
@@ -121,6 +126,7 @@ public enum SessionAudioComposition {
                 do {
                     try compositionTrack.insertTimeRange(range, of: source, at: end)
                 } catch {
+                    if requireReadableChunks { throw error }
                     log.error("Audio chunk \(chunk.id, privacy: .public) could not be added to playback; left out")
                     continue
                 }

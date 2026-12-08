@@ -4,6 +4,25 @@ import HolosStorage
 
 /// The Meetings grid's row actions, Copy Path, and the rename a click on a selected meeting's name starts.
 extension MeetingsPane {
+    static func openTitle(for summary: SessionSummary) -> String {
+        summary.state == .audioOnly && !summary.audioDeleted ? "Open Recording" : "Open"
+    }
+
+    func openMeetingRow(_ summary: SessionSummary) {
+        guard summary.state == .audioOnly, !summary.audioDeleted else {
+            showLive(sessionID: summary.id, directory: summary.directory)
+            return
+        }
+        let file = SessionPaths.audioRecording(summary.directory)
+        // Older archives and failed exports still open in the normal meeting view.
+        Task { [weak self] in
+            let exists = await Task.detached { (try? AtomicFile.openForReading(file)) != nil }.value
+            guard let self, selectedSession?.id == summary.id else { return }
+            if exists { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+            else { showLive(sessionID: summary.id, directory: summary.directory) }
+        }
+    }
+
     /// The row actions each meeting offers (`MeetingRowActionsView`): Open and Copy Path always, View with a saved
     /// transcript, Delete Audio and Delete Meeting when `MeetingActionPolicy` allows them. Read from the catalog's snapshot only, since rows
     /// are drawn on the main actor; View checks the file when clicked.
@@ -50,7 +69,7 @@ extension MeetingsPane {
             if let index = rowIndex(of: sessionID) {
                 table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
             }
-            showLive(sessionID: summary.id, directory: summary.directory)
+            openMeetingRow(summary)
         case .compare:
             guard rowActions(summary).contains(.compare), let window = view.window,
                   let app = NSApp.delegate as? HolosAppDelegate else { return NSSound.beep() }

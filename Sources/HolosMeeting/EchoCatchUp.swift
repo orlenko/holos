@@ -24,7 +24,7 @@ public enum EchoCatchUpSchedule {
     /// One meeting as the scan sees it, for `select`.
     public struct Found: Sendable, Equatable {
         public var candidate: Candidate
-        /// Saved (complete, recovered, transcription incomplete, or audio only), with its audio
+        /// Saved (complete, recovered, or transcription incomplete), with its audio
         /// (`DeepTranscriptionSchedule.isFinished`): one still recording, saving or interrupted waits for its own
         /// post-processing or Recover, which make the analysis themselves.
         public var finished: Bool
@@ -55,7 +55,8 @@ public enum EchoCatchUpSchedule {
         select(SessionCatalog.list(root: root).map { summary in
             // A meeting whose audio was deleted is looked at too: its transcript files may still be owed a rewrite
             // for its saved analysis (`needsAnalysis` says when).
-            let finished = DeepTranscriptionSchedule.isFinished(summary.state, audioDeleted: false)
+            let finished = summary.state != .audioOnly
+                && DeepTranscriptionSchedule.isFinished(summary.state, audioDeleted: false)
             return Found(candidate: Candidate(sessionID: summary.id, path: summary.directory.path,
                                               createdAt: summary.createdAt),
                          finished: finished,

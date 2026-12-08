@@ -21,13 +21,16 @@ extension RecordingOptions {
     /// `settings` names none (the recorder's default, `RecordingDependencies.defaultLocale`); it is not asked
     /// otherwise.
     init(settings: MeetingStartSettings, sessionID: String, root: URL, vocabulary: [String],
-         defaultLocale: () async -> String) async {
+         defaultLocale: @Sendable () async -> String) async {
         let locale: String
-        if let chosen = settings.locale { locale = chosen } else { locale = await defaultLocale() }
+        if settings.audioOnly { locale = Self.audioOnlyLocale }
+        else if let chosen = settings.locale { locale = chosen } else { locale = await defaultLocale() }
         self.init(name: settings.name, source: settings.source, locale: locale, backend: .speech, root: root,
+                  recordOnly: settings.audioOnly,
                   applicationBundleID: settings.applicationBundleID, vocabulary: vocabulary, sessionID: sessionID,
                   othersInRoom: settings.othersInRoom, expectedSpeakers: settings.expectedSpeakers, liveText: false,
                   microphone: settings.recorderMicrophone, languages: settings.recorderLanguages,
-                  screen: settings.screen, nameSource: settings.nameIsDefault ? .default : .user)
+                  screen: settings.screen, nameSource: settings.nameIsDefault ? .default : .user,
+                  exportAudio: settings.audioOnly)
     }
 }

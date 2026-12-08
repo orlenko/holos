@@ -226,9 +226,10 @@ with the same rules and the same path (`MeetingRecordingControls`,
 the main window the question is a sheet on it.
 
 The Meetings page's Start Recording… button invokes the same start-panel action as the menu bar
-and is off while a meeting starts, records, or saves.
+and is off while a meeting starts, records, or saves. On a successful start, the main window
+opens the new meeting's live transcript directly, without waiting for its list row.
 
-The idle menu offers Name Speakers when available, Start Meeting Recording…, the dictation items,
+The idle menu offers Name Speakers when available, Start Meeting Recording…, Record Audio…, the dictation items,
 and Meetings… above
 `Setup…`. While finishing: `Saving Council meeting — labelling speakers 42%` (from
 `status.progress`).

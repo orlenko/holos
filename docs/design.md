@@ -517,6 +517,9 @@ meetings share that entry point and the same Back to Meetings button. A meeting 
 speaker labels shows the editable review there; other meetings show their transcript and
 processing status.
 
+Starting a meeting from the app opens its live transcript in the main window as soon as
+the recorder starts, even before the meeting appears in the list.
+
 The live transcript (`LiveMeetingViewController`) replaces the list inside Meetings: a
 header with ‹ Meetings (also Escape) back to the list (the meeting stays selected), the
 meeting's name, and its state (a red dot and the clock while recording; orange while
@@ -1724,6 +1727,19 @@ Face) uses the network.
 
 docs/meeting/deep-transcription.md §4.16 has the stage, files, thresholds and measurements.
 
+### Audio recordings
+
+Choose **Record Audio…** from the menu bar to capture the microphone without generating a
+transcript or running speaker labelling. When computer audio is already allowed, the source
+picker can include it. **Stop and Save…** closes the recording and combines its captured tracks
+into one M4A file without changing the original chunks. Open the **Audio only** row in Meetings to
+select the file in Finder, where it can be copied, moved, or shared directly.
+
+The file lives in the recording's session, under `audio/Recording.m4a`. Delete Audio and Delete
+Meeting remove it along with the original audio. Automatic meeting audio cleanup and automatic
+transcription leave audio-only recordings alone. If the file could not be made, Voice is Local
+keeps the original chunks and the row still opens the archive.
+
 ### Meetings list
 
 The Meetings section lists the meetings as a grid, one line per meeting, grouped under day
@@ -1733,7 +1749,8 @@ When (the start, as the time alone today and yesterday, the weekday this week, e
 the length), Description (the first line of the summary, else the people its speaker labels name,
 "Alex, Sam and 2 others"; the whole of both on hover), and, while the row is the only one selected or
 under the pointer, Open and a ··· that act on their own row whatever is selected. Open is the meeting
-screen, where speakers are named. The ··· holds View Transcript (exports/transcript.md in the app that
+screen, where speakers are named, or reveals the shareable file of an audio-only recording in Finder.
+The ··· holds View Transcript (exports/transcript.md in the app that
 opens Markdown; off without a saved transcript, and a beep when the file is missing), Copy Path (the
 meeting's folder, for an agent or Terminal), and Delete Audio… and Delete Meeting… (off when
 `MeetingActionPolicy` refuses them, for example while the meeting records or is worked on, or for

@@ -2,6 +2,8 @@ import AppKit
 import Foundation
 import HolosCore
 import HolosMeeting
+import HolosStorage
+import HolosTestSupport
 import Testing
 @testable import HolosApp
 
@@ -16,13 +18,18 @@ struct LiveMeetingViewTests {
 
     @Test(.timeLimit(.minutes(1)), arguments: sizes)
     func theTranscriptFillsTheSectionAndShowsTheJournaledWords(size: NSSize) async throws {
-        let session = try Self.recordingSession()
-        defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
-        let (window, pane) = try Self.meetings(size: size)
+        let root = try TemporaryDirectory()
+        defer { root.remove() }
+        let session = SessionPaths.folder(for: Self.sessionID, in: root.url)
+        let (window, pane) = try Self.meetings(size: size, root: root.url)
+        pane.update(meetingState: .starting(sessionID: Self.sessionID, since: .now, pid: nil))
         pane.showLive(sessionID: Self.sessionID, directory: session)
+        #expect(pane.activeMeetingID == Self.sessionID)
+        #expect(pane.activeMeeting == nil, "The transcript view opens before the catalog has a row.")
         let live = try #require(pane.children.compactMap { $0 as? LiveMeetingViewController }.first)
         live.start()
         defer { live.stop() }
+        try Self.writeRecordingSession(at: session)
         // Polls with a budget, never a wall-clock bound: the reads run off the main actor.
         for _ in 0..<2_000 where !(live.shownText.contains("budget") && live.shownText.contains("agenda")) {
             try await Task.sleep(for: .milliseconds(10))
@@ -68,10 +75,20 @@ struct LiveMeetingViewTests {
         return (controller.window, pane)
     }
 
-    /// A call being recorded: system audio starts late (a discontinuity), then each track finalizes a phrase.
     static func recordingSession() throws -> URL {
-        let parent = FileManager.default.temporaryDirectory.appendingPathComponent("live-session-\(UUID().uuidString)")
-        let session = parent.appendingPathComponent("\(sessionID).holos", isDirectory: true)
+        let root = try TemporaryDirectory("live-session")
+        let session = SessionPaths.folder(for: sessionID, in: root.url)
+        do {
+            try writeRecordingSession(at: session)
+            return session
+        } catch {
+            root.remove()
+            throw error
+        }
+    }
+
+    /// A call being recorded: system audio starts late (a discontinuity), then each track finalizes a phrase.
+    private static func writeRecordingSession(at session: URL) throws {
         try FileManager.default.createDirectory(at: session, withIntermediateDirectories: true)
         try HolosJSON.encoder().encode(MeetingInfo(sessionID: sessionID, mode: .call, othersInRoom: true))
             .write(to: session.appendingPathComponent("meeting.json"))
@@ -93,6 +110,5 @@ struct LiveMeetingViewTests {
                                                          "segmentID": "S1", "text": "next item on the agenda"])
         try (lines.joined(separator: "\n") + "\n").write(to: session.appendingPathComponent("events.jsonl"),
                                                          atomically: false, encoding: .utf8)
-        return session
     }
 }

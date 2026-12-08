@@ -15,6 +15,8 @@ public enum SessionPaths {
     public static func controlDirectory(_ session: URL) -> URL { folder("control", in: session) }
     public static func postprocess(_ session: URL) -> URL { file("postprocess.json", in: session) }
     public static func audioDeleted(_ session: URL) -> URL { file("audio-deleted.json", in: session) }
+    /// The shareable copy of an audio-only recording, removed with its captured audio.
+    public static func audioRecording(_ session: URL) -> URL { file("Recording.m4a", in: folder("audio", in: session)) }
     /// The generated title, summary, key points and action items of the current transcript (`MeetingSummaryRecord`).
     public static func summary(_ session: URL) -> URL { file("summary.json", in: session) }
 
