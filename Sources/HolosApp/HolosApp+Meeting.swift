@@ -661,7 +661,7 @@ extension HolosAppDelegate: NSMenuDelegate {
         pane.onCancelSummary = { [weak self] id in self?.cancelMeetingSummary(id) }
         pane.summaryRequested = { [weak self] id in self?.meeting.summaries.jobs.requested.contains(id) ?? false }
         pane.summaryUnavailableReason = { [weak self] in self?.meetingSummaryUnavailableReason }
-        // The meeting screen follows title changes from the app and Terminal.
+        pane.onStartAudioRecording = { [weak self] in self?.startAudioRecording() }
         pane.onStartRecording = { [weak self] in self?.startMeetingRecording() }
         pane.onTitleChanged = { [weak self] id in self?.refreshReviewTitle(id) }
         pane.runRename = { [weak self] summary, request in self?.runRename(summary, request) }
@@ -697,6 +697,7 @@ extension HolosAppDelegate: NSMenuDelegate {
         let doing: String
         var forgetSamples = false
         switch action {
+        case .transcribeRecording: return chooseAudioRecordingLanguage(summary)
         case .recover:
             guard confirm("Recover “\(name)”?",
                           "Voice is Local indexes the saved audio, rebuilds the transcript from what was transcribed while recording, transcribes the rest, and labels speakers. Saved audio is never changed.",
@@ -858,15 +859,12 @@ extension HolosAppDelegate: NSMenuDelegate {
         return box.state == .on
     }
 
-    /// Registers the meeting as in use (`MeetingController.beginUsing`; a meeting the app already uses is turned down
-    /// with an alert), lets a review of it go (`ReviewMaintenance`), then runs the command. Delete Meeting with
-    /// "Also forget voice samples" forgets them first, after the review closed and before the meeting moves.
-    ///
+    /// Reserves the meeting, lets Review save and go read-only, then runs the command.
     /// `completion` (a deletion of several meetings): called once when the command ended, with nil when it succeeded,
     /// else why not; it then takes the place of the alerts about this meeting. `reserved`: the deletion of several
     /// already holds the meeting in `sessionsInUse` (`MeetingBulkRun.reserve`), and this takes that use over without
     /// releasing it in between.
-    private func startMeetingCommand(_ action: MeetingsPane.Action, _ summary: SessionSummary, arguments: [String],
+    func startMeetingCommand(_ action: MeetingsPane.Action, _ summary: SessionSummary, arguments: [String],
                                      doing: String, forgetSamples: Bool = false, reserved: Bool = false,
                                      completion: ((String?) -> Void)? = nil) {
         guard meeting.maintenance != nil, let controller = meeting.controller else {
@@ -926,7 +924,7 @@ extension HolosAppDelegate: NSMenuDelegate {
 
     private static func maintenanceCommand(_ action: MeetingsPane.Action) -> ReviewMaintenance.Command {
         switch action {
-        case .recover: .recover
+        case .recover, .transcribeRecording: .recover
         case .labelSpeakers: .labelSpeakers
         case .deleteAudio: .deleteAudio
         case .deleteMeeting: .deleteMeeting
@@ -1016,12 +1014,13 @@ extension HolosAppDelegate: NSMenuDelegate {
         Task { [weak self] in
             // A run counts as labels only once the saved labels load as the catalog and the exports load them
             // (`MeetingController.speakerLabelsReady`, off the main actor).
-            let labels = action == .recover || (action == .labelSpeakers && madeRun)
+            let labels = action == .recover || action == .transcribeRecording || (action == .labelSpeakers && madeRun)
             var labelled = false
             if labels, let controller {
                 labelled = await controller.labellingCommandEnded(session: session, code: code)
             }
             let title: String = switch (action, code) {
+            case (.transcribeRecording, _): Self.recordingTranscriptTitle(name: name, code: code)
             case (.recover, 0): "Recovered “\(name)”."
             case (.recover, 3): "Recovered “\(name)”, with a warning."
             case (.recover, _): "Voice is Local could not recover “\(name)”."
@@ -1032,7 +1031,10 @@ extension HolosAppDelegate: NSMenuDelegate {
             case (.deleteAudio, _): "Voice is Local could not delete the audio of “\(name)”."
             case (.deleteMeeting, _): "Voice is Local could not move “\(name)” to the Trash."
             }
-            self?.showMeetingAlert(title, result ?? (code == 0 ? "" : "The command ended with code \(code)."))
+            if action == .transcribeRecording, code == 0 || code == 3 { self?.showTranscribedRecording(summary) }
+            if action == .transcribeRecording, code == 0 { return }
+            self?.showMeetingAlert(title, (action == .transcribeRecording && code == 3 ? run.lastErrorLine : nil)
+                ?? result ?? (code == 0 ? "" : "The command ended with code \(code)."))
         }
     }
 
@@ -1348,14 +1350,6 @@ extension HolosAppDelegate: NSMenuDelegate {
         alert.addButton(withTitle: "Cancel")
         NSApplication.shared.activate()
         return alert.runModal() == .alertFirstButtonReturn
-    }
-
-    private func showMeetingAlert(_ title: String, _ text: String) {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = text
-        NSApplication.shared.activate()
-        alert.runModal()
     }
 
     // MARK: - Interrupted recordings

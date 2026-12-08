@@ -203,18 +203,16 @@ struct MeetingsPaneGridTests {
         #expect(performed.map(\.1) == [summary.id])
     }
 
-    @Test func anEmptyListLeavesStartRecordingToTheEmptyView() throws {
+    @Test func bothRecordingButtonsStayInTheToolbarWhenTheListIsEmpty() throws {
         let temp = try TemporaryDirectory("meeting-grid-empty")
         defer { temp.remove() }
         let (_, pane) = try LiveMeetingViewTests.meetings(size: .init(width: 1000, height: 700), root: temp.url)
         pane.show([], people: [:], freeBytes: nil)
-        let shown = MainWindowNarrowTests.allViews(pane.view).compactMap { $0 as? NSButton }
-            .filter { $0.title == "Start Recording…" && !$0.isHiddenOrHasHiddenAncestor }
-        #expect(shown.count == 1)
+        #expect(!pane.startButton.isHiddenOrHasHiddenAncestor)
+        #expect(!pane.recordAudioButton.isHiddenOrHasHiddenAncestor)
         pane.show([try Self.meeting("a", in: temp.url)], people: [:], freeBytes: nil)
-        let afterwards = MainWindowNarrowTests.allViews(pane.view).compactMap { $0 as? NSButton }
-            .filter { $0.title == "Start Recording…" && !$0.isHiddenOrHasHiddenAncestor }
-        #expect(afterwards.count == 1, "Beside the search now.")
+        #expect(!pane.startButton.isHiddenOrHasHiddenAncestor)
+        #expect(!pane.recordAudioButton.isHiddenOrHasHiddenAncestor)
     }
 
     @Test func dontAskAgainIsRememberedAndAskingIsTheDefault() throws {

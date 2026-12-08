@@ -457,6 +457,12 @@ made. After finishing the chunks and manifest, the recorder holds the writer loc
 and publishing the M4A. It publishes only the complete file and reports export failure separately
 from the saved capture.
 
+**Transcribe Recording…** checks under a processing lease that the saved audio-only recording
+has audio and no current transcript. It replays the original chunks in the explicitly chosen
+language through recovery and makes the transcript current. The M4A and original chunks stay in place.
+The transcript rebuild event identifies the recording so automatic meeting audio cleanup keeps it
+even if there is no M4A file.
+
 After `finish(reason)` the loop exits and `RecordingWorkflow.run` does, in order:
 
 1. **Stop capture** with a 5 s timeout. On timeout, abandon the stream, log, and record

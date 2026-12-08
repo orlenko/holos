@@ -4,17 +4,72 @@ import HolosMeeting
 extension MeetingsPane {
     static let noMeetings = SectionEmptyView.Content(
         symbol: "waveform", title: "No meetings yet",
-        text: "Record a call or a room. Everything is transcribed on this Mac; you name the speakers afterwards.",
-        action: "Start Recording…", prominent: true)
+        text: "Start a meeting with a live transcript, or record just the audio. Both stay on this Mac.")
 
     var onStartRecording: (() -> Void)? {
         get { listState.onStartRecording }
         set { listState.onStartRecording = newValue; updateButtons() }
     }
 
+    var onStartAudioRecording: (() -> Void)? {
+        get { listState.onStartAudioRecording }
+        set { listState.onStartAudioRecording = newValue; updateButtons() }
+    }
+
     @objc func startRecording() {
         guard canStartRecording else { return }
         listState.onStartRecording?()
+    }
+
+    func makeListHeader(search: NSSearchField) -> NSStackView {
+        startButton.bezelStyle = .push
+        startButton.bezelColor = .controlAccentColor
+        startButton.target = self
+        startButton.action = #selector(startRecording)
+        startButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        recordAudioButton.bezelStyle = .push
+        recordAudioButton.target = self
+        recordAudioButton.action = #selector(recordAudio)
+        recordAudioButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        selectionActions.makeMenu = { [weak self] in self?.selectionMenu() }
+        selectionActions.toolTip = "Actions for the selected meetings"
+        selectionActions.setAccessibilityLabel("Actions for the selected meetings")
+        selectionActions.setContentCompressionResistancePriority(.required, for: .horizontal)
+        search.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let header = NSStackView(views: [search, startButton, recordAudioButton, selectionActions])
+        header.spacing = 8
+        return header
+    }
+
+    @objc func recordAudio() {
+        guard recorderIsIdle else { return }
+        listState.onStartAudioRecording?()
+    }
+
+    func canTranscribeRecording(_ summary: SessionSummary) -> Bool {
+        summary.state == .audioOnly && summary.chunkCount > 0
+            && summary.transcriptID == nil && !summary.transcriptRefused && !summary.audioDeleted && !isBusy(summary)
+    }
+
+    @objc func transcribeRecordingItem(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? String else { return }
+        rowAction(.transcribeRecording, sessionID: id)
+    }
+
+    @objc func revealRecordingItem(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? String else { return }
+        rowAction(.revealRecording, sessionID: id)
+    }
+
+    func addAudioRecordingItems(to menu: NSMenu, summary: SessionSummary) {
+        let actions = rowActions(summary)
+        for (kind, selector) in [(MeetingRowActionsView.Kind.transcribeRecording, #selector(transcribeRecordingItem)),
+                                 (.revealRecording, #selector(revealRecordingItem))] where actions.contains(kind) {
+            let item = NSMenuItem(title: kind.title, action: selector, keyEquivalent: "")
+            item.target = self
+            item.representedObject = summary.id
+            menu.addItem(item)
+        }
     }
 
     /// A meeting's Rename action edits its name without returning to a hidden list row.

@@ -23,6 +23,7 @@ public enum AudioCleanupPolicy {
                                underOwnLease: Bool = false, audioNeeded: String? = nil) -> String? {
         if summary.createdAt.addingTimeInterval(TimeInterval(days) * 86_400) > now { return "younger than \(days) days" }
         if !MeetingActionPolicy.deletesAudio(summary) { return "no audio to delete" }
+        if summary.hasAudioRecordingFile { return "it is a saved audio recording" }
         if underOwnLease ? summary.liveness == .capturing : MeetingActionPolicy.isLive(summary) {
             return "recording or worked on"
         }
@@ -58,6 +59,7 @@ public enum AudioCleanupPolicy {
               journal.unreadableLines == 0, !journal.tornTail else {
             return "its event journal is missing or damaged"
         }
+        if TranscriptRebuilder.startedAudioRecordingTranscript(journal.events) { return "it is a saved audio recording" }
         if TranscriptRebuilder.leftAudioUntranscribed(transcriptID, events: journal.events, manifest: manifest) {
             return "part of its audio was never transcribed"
         }

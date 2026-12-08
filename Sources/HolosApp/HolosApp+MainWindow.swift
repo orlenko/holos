@@ -8,6 +8,14 @@ import HolosMeeting
 /// Meetings, People, Reading, and Settings. The menu bar menu, the main menu (⌘0, ⌘1 … ⌘6, ⌘,), and "Setup…"
 /// everywhere open it.
 extension HolosAppDelegate {
+    func showMeetingAlert(_ title: String, _ text: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        NSApplication.shared.activate()
+        alert.runModal()
+    }
+
     /// The window, made on first use.
     func mainWindowController() -> MainWindowController {
         if let mainWindow { return mainWindow }

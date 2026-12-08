@@ -17,12 +17,11 @@ import UniformTypeIdentifiers
 /// 2. Leaving an embedded review passes through its save gate before detaching the screen.
 /// 3. Catalog refreshes preserve selection by meeting ID and publish progress with the rows.
 /// 4. Catalog and processing-record reads run off the main actor.
-/// 5. The empty view shows exactly when no meeting row is shown; Start Recording… beside the search shows unless the
-///    list is empty (the empty view has it then).
+/// 5. The empty view shows exactly when no meeting row is shown; both record actions stay in the header.
 @MainActor
 final class MeetingsPane: NSViewController, NSTableViewDataSource, NSTableViewDelegate,
     @preconcurrency QLPreviewPanelDataSource, QLPreviewPanelDelegate, MainSectionContent {
-    enum Action { case recover, labelSpeakers, deleteAudio, deleteMeeting }
+    enum Action { case recover, transcribeRecording, labelSpeakers, deleteAudio, deleteMeeting }
 
     private enum Row {
         case group(String)
@@ -50,7 +49,8 @@ final class MeetingsPane: NSViewController, NSTableViewDataSource, NSTableViewDe
     private let footer = NSTextField(labelWithString: "")
     private let statusLabel = NSTextField(labelWithString: "")
     /// The section's one task: its accent colour marks it, and no Return key does (Return opens the selected meeting).
-    let startButton = NSButton(title: "Start Recording…", target: nil, action: nil)
+    let startButton = NSButton(title: "Start Meeting…", target: nil, action: nil)
+    let recordAudioButton = NSButton(title: "Record Audio…", target: nil, action: nil)
     /// The selection's actions (`selectionMenu`): off with nothing selected.
     let selectionActions = MeetingActionsButton()
     /// Every meeting, in list order (`MeetingOpenPolicy.ordered`).
@@ -180,21 +180,8 @@ final class MeetingsPane: NSViewController, NSTableViewDataSource, NSTableViewDe
         readWhenTheWindowBecomesKey()
 
         emptyView.isHidden = true
-        emptyView.onAction = { [weak self] in self?.startRecording() }
         emptyView.translatesAutoresizingMaskIntoConstraints = false
-
-        startButton.bezelStyle = .push
-        startButton.bezelColor = .controlAccentColor
-        startButton.target = self
-        startButton.action = #selector(startRecording)
-        startButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-        selectionActions.makeMenu = { [weak self] in self?.selectionMenu() }
-        selectionActions.toolTip = "Actions for the selected meetings"
-        selectionActions.setAccessibilityLabel("Actions for the selected meetings")
-        selectionActions.setContentCompressionResistancePriority(.required, for: .horizontal)
-        search.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let header = NSStackView(views: [search, startButton, selectionActions])
-        header.spacing = 8
+        let header = makeListHeader(search: search)
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.font = .systemFont(ofSize: 12)
         statusLabel.lineBreakMode = .byTruncatingTail
@@ -331,7 +318,8 @@ final class MeetingsPane: NSViewController, NSTableViewDataSource, NSTableViewDe
     var activeMeetingID: String? { live?.sessionID }
     var activeMeeting: SessionSummary? { sessions.first { $0.id == live?.sessionID } }
     var canPresentReview: Bool { onScreen && view.window?.isVisible == true }
-    var canStartRecording: Bool { onStartRecording != nil && liveSessionID == nil }
+    var recorderIsIdle: Bool { liveSessionID == nil }
+    var canStartRecording: Bool { onStartRecording != nil && recorderIsIdle }
 
     func installReview(_ review: ReviewWindow) -> Bool {
         guard let live, live.sessionID == review.sessionID else { return false }
@@ -589,12 +577,11 @@ final class MeetingsPane: NSViewController, NSTableViewDataSource, NSTableViewDe
         }
         if scroll, let first = indexes.first { table.scrollRowToVisible(first) }
         if sessions.isEmpty {
-            emptyView.show(Self.noMeetings, enabled: canStartRecording)
+            emptyView.show(Self.noMeetings)
         } else if shown.isEmpty {
             emptyView.show(.init(text: "No meetings match “\(query)”."))
         }
         emptyView.isHidden = !shown.isEmpty  // invariant 5
-        startButton.isHidden = sessions.isEmpty
     }
 
     /// Reloads the rows' contents (badges, the live phase) with the selection kept.
@@ -833,6 +820,7 @@ final class MeetingsPane: NSViewController, NSTableViewDataSource, NSTableViewDe
         let selected = selectedSessions
         let summary = selectedSession
         startButton.isEnabled = canStartRecording
+        recordAudioButton.isEnabled = recorderIsIdle && listState.onStartAudioRecording != nil
         selectionActions.isEnabled = !selected.isEmpty
         let progress = bulkStatus.map { [$0] } ?? []
         if selected.count > 1 {
@@ -926,7 +914,7 @@ final class MeetingsPane: NSViewController, NSTableViewDataSource, NSTableViewDe
             switch action {
             case .deleteMeeting: bulkAction = .deleteMeeting
             case .deleteAudio: bulkAction = .deleteAudio
-            case .recover, .labelSpeakers:
+            case .recover, .transcribeRecording, .labelSpeakers:
                 NSSound.beep()
                 return
             }
@@ -1282,6 +1270,7 @@ extension MeetingsPane: NSMenuDelegate {
         let advanced = NSMenuItem(title: "Advanced", action: nil, keyEquivalent: "")
         let menu = NSMenu(title: "Advanced")
         menu.autoenablesItems = false
+        addAudioRecordingItems(to: menu, summary: summary)
         advanced.submenu = menu
         rootMenu.addItem(.separator())
         rootMenu.addItem(advanced)
