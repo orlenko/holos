@@ -24,8 +24,9 @@ Do not log transcript text, names, vocabulary or embeddings (`docs/conventions.m
   `scripts/test.sh`, which redirects both roots. One opt-in test reads from it today: `FluidDiarizerFixtureTests`
   loads the installed speaker models from there unless `HOLOS_FIXTURE_MODELS_DIR` is set.
 - Never launch, kill, or rebuild the user's running app, and do not run `scripts/build-app.sh`,
-  `scripts/restart-app.sh` or `scripts/release-app.sh` unless the user asks. Do not record from the microphone or
-  trigger permission prompts.
+  `scripts/restart-app.sh` or `scripts/release-app.sh` without the owner's authorization. The standing approval
+  under "Owner decisions about process" covers isolated build and release work for a feature, never restarting
+  or altering the installed app. Do not record from the microphone or trigger permission prompts.
 - Never change an on-disk format or a lock file name without a schema version bump and a reader for the old one.
 
 
@@ -216,8 +217,8 @@ blocker class, and an author who rejects such a claim on a B change takes it to 
 Once, on the final head: `./scripts/test.sh --no-parallel` and `scripts/check-size.sh`.
 
 **Smoke checklist.** Automated items, for B changes, once on the final build. They need `scripts/build-app.sh`,
-which runs only when the owner asks ("Hard don'ts"), in a worktree the owner's app does not run from. Never launch
-the build: it shares its bundle ID and preferences with the owner's app. When no build was requested, the record
+which runs when authorized under "Hard don'ts", in a worktree the owner's app does not run from. Never launch
+the build: it shares its bundle ID and preferences with the owner's app. When no build was authorized, the record
 reads `Smoke: not run, no build requested` and the merge does not wait; the owner-run items below cover each release.
 
 1. `build/VoiceIsLocal.app/Contents/MacOS/HolosApp --check` passes (read-only; `docs/dictation-validation.md`
@@ -239,6 +240,11 @@ to the no-dates rule in "Docs and comments".
 
 - 2026-11-13: the owner approved process v0.3 for this repository. It replaces the earlier review procedure and
   every earlier process waiver.
+- 2026-12-08: the owner made shipping the default for feature requests. Implement the whole feature, pass the
+  required quality gates, merge it, bump the app version, build and verify the signed release, and coordinate
+  publication with the website agent. Verify that the release and automatic update are live before calling the
+  feature done. A feature request authorizes those standard release steps without a separate confirmation,
+  unless the owner limits the scope. No review, test, smoke, or publication guard is waived.
 
 ## Review guidelines
 
