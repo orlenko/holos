@@ -263,6 +263,7 @@ public enum SessionRecoveryCommand {
             }
             // Asked only of labels that are otherwise up to date: it can check speech models.
             let keepTranscript = request.vocabulary != nil || request.recordingLocale != nil
+                || TranscriptRebuilder.startedAudioRecordingTranscript(recovery.events)
             let languageWork = unreadable == nil && unchanged && labels != nil && !keepTranscript
                 ? await languageWorkPending(session, transcriptID: transcriptID, dependencies: languages) : false
             let liveHintWork: Bool

@@ -35,7 +35,10 @@ struct AudioRecordingTranscriptionTests {
         #expect(current.locale == "fr-CA")
         #expect(current.segments.map(\.text) == ["Un exemple."])
         #expect(FileManager.default.fileExists(atPath: SessionPaths.export("md", in: session).path))
-        #expect(try SessionArchive.readManifest(at: session).chunks == before.chunks)
+        let saved = try SessionArchive.readManifest(at: session)
+        #expect(saved.chunks == before.chunks)
+        #expect(saved.locale == "fr-CA")
+        #expect(saved.backend == .speech)
         if hasMediaFile { #expect(try Data(contentsOf: media) == fixture) }
         #expect(AudioCleanupPolicy.audioNeeded(session: session, transcriptID: current.id) == "it is a saved audio recording")
         #expect(!SessionDeepTranscribeCommand.canTranscribeAutomatically(session: session))
@@ -44,6 +47,16 @@ struct AudioRecordingTranscriptionTests {
                                                   makeSpeech: FakeSpeechFactory().factory)
         }
         #expect(try SessionArchive.currentTranscriptID(at: session) == current.id)
+        let replay = FakeSpeechFactory([FakeSpeechScript(segments: current.segments)])
+        let forced = SessionRecoveryCommand.Request(session: session, postProcess: false, force: true)
+        let rebuilt = try await SessionRecoveryCommand.run(forced, voiceSamples: .none, diarizer: nil,
+            makeSpeech: { locale, backend, strings, update in
+                #expect(locale == "fr-CA")
+                return try await replay.factory(locale, backend, strings, update)
+            })
+        #expect(rebuilt.exitCode == 0)
+        #expect(try SessionFiles.currentTranscript(session: session)?.locale == "fr-CA")
+        if hasMediaFile { #expect(try Data(contentsOf: media) == fixture) }
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -57,6 +70,7 @@ struct AudioRecordingTranscriptionTests {
                                                   makeSpeech: FakeSpeechFactory().factory)
         }
         #expect(try SessionArchive.readManifest(at: session).status == ArchiveStatus.audioOnly)
+        #expect(try SessionArchive.readManifest(at: session).locale == "en-US")
         #expect(try SessionArchive.currentTranscriptID(at: session) == nil)
     }
 

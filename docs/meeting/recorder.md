@@ -459,7 +459,8 @@ from the saved capture.
 
 **Transcribe Recording…** checks under a processing lease that the saved audio-only recording
 has audio and no current transcript. It replays the original chunks in the explicitly chosen
-language through recovery and makes the transcript current. The M4A and original chunks stay in place.
+language through recovery and makes the transcript current. It saves that language in the manifest
+for exports and later rebuilds. The M4A and original chunks stay in place.
 The transcript rebuild event identifies the recording so automatic meeting audio cleanup keeps it
 even if there is no M4A file.
 

@@ -207,7 +207,8 @@ public enum TranscriptRebuilder {
         // Journaled before the save, so a transcript this rebuild made current is never taken for one the recorder
         // saved, even when recording the rebuild below fails; a failure here changes nothing else.
         try await archive.recordEvent(kind: MeetingEventKind.transcriptRebuilding, details: details)
-        try await archive.saveTranscript(transcript, writeLegacyExports: false)
+        try await archive.saveTranscript(transcript, writeLegacyExports: false,
+                                         adoptAudioRecordingLanguage: recordingLocale != nil)
         // The rebuilt transcript is current from here on, so a later failure is reported with it, not thrown.
         let recordingError = await record(archive, event: details, setStatus: true)
         log.notice("Session \(manifest.id, privacy: .public): transcript rebuilt from \(journal.count, privacy: .public) journal segments, \(total, privacy: .public) s replayed")
