@@ -517,6 +517,9 @@ meetings share that entry point and the same Back to Meetings button. A meeting 
 speaker labels shows the editable review there; other meetings show their transcript and
 processing status.
 
+Starting a meeting from the app opens its live transcript in the main window as soon as
+the recorder starts, even before the meeting appears in the list.
+
 The live transcript (`LiveMeetingViewController`) replaces the list inside Meetings: a
 header with ‹ Meetings (also Escape) back to the list (the meeting stays selected), the
 meeting's name, and its state (a red dot and the clock while recording; orange while

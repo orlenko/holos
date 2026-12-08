@@ -515,6 +515,9 @@ extension HolosAppDelegate: NSMenuDelegate {
         }
         if hideConsentReminder { UserDefaults.standard.set(true, forKey: MeetingAppState.consentKey) }
         rebuildMenu()
+        guard let id = controller.state.sessionID else { return nil }
+        showMainWindow(.meetings)
+        meeting.meetingsPane?.showLive(sessionID: id, directory: SessionPaths.folder(for: id, in: controller.root))
         return nil
     }
 
@@ -565,9 +568,6 @@ extension HolosAppDelegate: NSMenuDelegate {
         let follows = state.sessionID == sessionID
         let status = follows ? meeting.controller?.status : nil
         let phase = LiveMeetingPhase.of(sessionID: sessionID, state: state, summary: summary)
-        // Once saved, the title the Meetings list shows (a rename, or the generated title); while it records, the
-        // name it was started with.
-        let finished = phase == .saved || phase == .interrupted || phase == .failed
         let name = summary?.displayTitle ?? status?.name
             ?? (follows ? meeting.controller?.reducer.meetingName : nil) ?? "Meeting"
         let detail: String
