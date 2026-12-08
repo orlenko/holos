@@ -52,8 +52,10 @@ struct MeetingsPaneTwoLinesTests {
             == true, "The tooltip says when, how long and who, whole.")
         #expect(name.toolTip?.components(separatedBy: "Alex and Sam").count == 2, "The people once.")
         #expect(try Self.shownText(pane, summary.id, in: .actions) == [start], "At the row's right end.")
-        #expect(pane.startButton.title == "Record…")
-        #expect(pane.startButton.toolTip == "Start Recording…")
+        #expect(pane.startButton.title == "Meeting…")
+        #expect(pane.startButton.toolTip == "Start Meeting…")
+        #expect(pane.recordAudioButton.title == "Audio…")
+        #expect(pane.recordAudioButton.toolTip == "Record Audio…")
         let broken = MainWindowNarrowTests.brokenConstraints(in: pane.view)
         #expect(broken.isEmpty, "\(broken)")
         #expect(pane.table.frame.width <= visible + 1, "The columns fit the list.")
@@ -66,7 +68,8 @@ struct MeetingsPaneTwoLinesTests {
         #expect(pane.table.rect(ofRow: wide).height == MeetingRowView.height)
         #expect(try Self.shownText(pane, summary.id) == ["Planning a"], "The columns say the rest.")
         #expect(try Self.shownText(pane, summary.id, in: .actions).isEmpty)
-        #expect(pane.startButton.title == "Start Recording…")
+        #expect(pane.startButton.title == "Start Meeting…")
+        #expect(pane.recordAudioButton.title == "Record Audio…")
     }
 
     @Test func theStartTimeGivesWayToOpenOnTheSelectedMeeting() throws {

@@ -5,21 +5,26 @@ import HolosStorage
 /// The Meetings grid's row actions, Copy Path, and the rename a click on a selected meeting's name starts.
 extension MeetingsPane {
     static func openTitle(for summary: SessionSummary) -> String {
-        summary.state == .audioOnly && !summary.audioDeleted ? "Open Recording" : "Open"
+        summary.state == .audioOnly && summary.transcriptID == nil && !summary.audioDeleted ? "Open Recording" : "Open"
     }
 
     func openMeetingRow(_ summary: SessionSummary) {
-        guard summary.state == .audioOnly, !summary.audioDeleted else {
+        guard summary.state == .audioOnly, summary.transcriptID == nil, !summary.audioDeleted else {
             showLive(sessionID: summary.id, directory: summary.directory)
             return
         }
+        revealRecordingFile(summary, orOpenMeeting: true)
+    }
+
+    private func revealRecordingFile(_ summary: SessionSummary, orOpenMeeting: Bool = false) {
         let file = SessionPaths.audioRecording(summary.directory)
         // Older archives and failed exports still open in the normal meeting view.
         Task { [weak self] in
             let exists = await Task.detached { (try? AtomicFile.openForReading(file)) != nil }.value
-            guard let self, selectedSession?.id == summary.id else { return }
+            guard let self, !orOpenMeeting || selectedSession?.id == summary.id else { return }
             if exists { NSWorkspace.shared.activateFileViewerSelecting([file]) }
-            else { showLive(sessionID: summary.id, directory: summary.directory) }
+            else if orOpenMeeting { showLive(sessionID: summary.id, directory: summary.directory) }
+            else { NSSound.beep(); refresh() }
         }
     }
 
@@ -28,6 +33,8 @@ extension MeetingsPane {
     /// are drawn on the main actor; View checks the file when clicked.
     func rowActions(_ summary: SessionSummary) -> Set<MeetingRowActionsView.Kind> {
         var kinds: Set<MeetingRowActionsView.Kind> = [.open, .copyPath]
+        if canTranscribeRecording(summary) { kinds.insert(.transcribeRecording) }
+        if summary.hasAudioRecordingFile && !summary.audioDeleted { kinds.insert(.revealRecording) }
         if summary.transcriptID != nil { kinds.insert(.view) }
         if SessionCompareRecognitionCommand.finished(summary.manifestStatus), summary.chunkCount > 0,
            !summary.audioDeleted, !isBusy(summary) { kinds.insert(.compare) }
@@ -70,6 +77,12 @@ extension MeetingsPane {
                 table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
             }
             openMeetingRow(summary)
+        case .transcribeRecording:
+            guard canTranscribeRecording(summary) else { return NSSound.beep() }
+            perform(.transcribeRecording, summary)
+        case .revealRecording:
+            guard summary.hasAudioRecordingFile, !summary.audioDeleted else { return NSSound.beep() }
+            revealRecordingFile(summary)
         case .compare:
             guard rowActions(summary).contains(.compare), let window = view.window,
                   let app = NSApp.delegate as? HolosAppDelegate else { return NSSound.beep() }

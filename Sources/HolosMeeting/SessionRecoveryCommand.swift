@@ -24,11 +24,14 @@ public enum SessionRecoveryCommand {
         /// transcript (`PostProcessingOptions.keepTranscript`): the languages stage would transcribe the meeting
         /// again with vocabulary.json and replace it.
         public var vocabulary: [String]?
+        /// Explicit opt-in to transcribe an audio-only recording in this language.
+        public var recordingLocale: String?
 
         public init(session: URL, transcribe: Bool = true, postProcess: Bool = true, force: Bool = false,
-                    vocabulary: [String]? = nil) {
+                    vocabulary: [String]? = nil, recordingLocale: String? = nil) {
             self.session = session; self.transcribe = transcribe; self.postProcess = postProcess
             self.force = force; self.vocabulary = vocabulary
+            self.recordingLocale = recordingLocale
         }
     }
 
@@ -161,12 +164,21 @@ public enum SessionRecoveryCommand {
         }
         let lease = try SessionArchive.acquireProcessingLease(at: session)
         defer { lease.release() }
+        if request.recordingLocale != nil {
+            guard request.transcribe, !request.force else {
+                throw HolosError.invalidInput("Transcribing a recording cannot be combined with forced or text-only recovery.")
+            }
+            try TranscriptRebuilder.checkAudioRecording(session: session, manifest: SessionArchive.readManifest(at: session))
+        }
 
         progress("Recovering the saved audio…")
         // Recovery rewrites `processing` to `interrupted`; the status before it decides whether a transcript saved
         // at stop is kept.
         let statusBefore = (try? SessionArchive.readManifest(at: session))?.status
         let recovery = try await SessionArchive.recover(at: session, lease: lease)
+        if request.recordingLocale != nil, recovery.needsAttention {
+            throw HolosError.incomplete("Some saved audio is unreadable. No transcript was made.")
+        }
         step(.recovered)
         // A maintenance command marks a dead recorder's status exited (§4.1), with the recovered archive status.
         do { try RecorderChannel.markDeadRecorderExited(session: session) } catch {
@@ -188,7 +200,7 @@ public enum SessionRecoveryCommand {
         var record: PostProcessingRecord?
         let rebuildsTranscript: Bool
         do {
-            rebuildsTranscript = try request.force
+            rebuildsTranscript = try request.recordingLocale != nil || request.force
                 || rebuilds(status: status, stoppedCapturing: stoppedCapturing, events: recovery.events,
                             session: session)
         } catch {
@@ -199,7 +211,7 @@ public enum SessionRecoveryCommand {
             do {
                 rebuild = try await TranscriptRebuilder.rebuild(
                     session: session, lease: lease, force: request.force, transcribe: request.transcribe,
-                    vocabulary: request.vocabulary, makeSpeech: makeSpeech,
+                    vocabulary: request.vocabulary, recordingLocale: request.recordingLocale, makeSpeech: makeSpeech,
                     progress: { fraction in
                         guard fraction > 0, fraction < 1 else { return }
                         progress("Transcribing audio live transcription missed (\(Int(fraction * 100))%)…")
@@ -244,13 +256,14 @@ public enum SessionRecoveryCommand {
             do {
                 labels = try currentLabels(session, transcriptID: transcriptID, canLabel: diarizer != nil)
             } catch {
-                if case .unavailable? = error as? HolosError {
+                if request.recordingLocale == nil, case .unavailable? = error as? HolosError {
                     throw afterRecovery("its speaker labels were not updated", error)
                 }
                 unreadable = error
             }
             // Asked only of labels that are otherwise up to date: it can check speech models.
-            let keepTranscript = request.vocabulary != nil
+            let keepTranscript = request.vocabulary != nil || request.recordingLocale != nil
+                || TranscriptRebuilder.startedAudioRecordingTranscript(recovery.events)
             let languageWork = unreadable == nil && unchanged && labels != nil && !keepTranscript
                 ? await languageWorkPending(session, transcriptID: transcriptID, dependencies: languages) : false
             let liveHintWork: Bool
@@ -284,7 +297,7 @@ public enum SessionRecoveryCommand {
                         exitCode = 3
                     }
                 } catch let error where !(error is CancellationError) {
-                    if case .unavailable? = error as? HolosError {
+                    if request.recordingLocale == nil, case .unavailable? = error as? HolosError {
                         throw afterRecovery("its speaker labels were not updated", error)
                     }
                     warnings.append("Speaker labels were not updated: \(error.localizedDescription)")
@@ -333,7 +346,7 @@ public enum SessionRecoveryCommand {
             warnings.append("Some saved audio still needs attention; see voiceislocal session inspect.")
             exitCode = 1
         }
-        if rebuild?.recordingError != nil { exitCode = 1 }
+        if rebuild?.recordingError != nil { exitCode = request.recordingLocale == nil ? 1 : 3 }
         let finalStatus = (try? SessionArchive.readManifest(at: session))?.status
         return Outcome(recovery: recovery, status: finalStatus, rebuild: rebuild, postProcessing: record,
                        summary: parts.joined(separator: " "), warnings: warnings, exitCode: exitCode)

@@ -374,9 +374,14 @@ public actor SessionArchive {
 
     /// Saves an immutable transcript revision and the legacy exports, then points `transcripts/current.json`
     /// at it. `writeLegacyExports: false` skips the speaker-less `exports/transcript.{txt,md}` (new code passes
-    /// false).
-    public func saveTranscript(_ transcript: Transcript, writeLegacyExports: Bool = true) throws {
+    /// false). For an audio-only archive, `adoptAudioRecordingLanguage` makes the chosen recognizer settings
+    /// durable before the new transcript becomes current, so a later replay reads the same language.
+    public func saveTranscript(_ transcript: Transcript, writeLegacyExports: Bool = true,
+                               adoptAudioRecordingLanguage: Bool = false) throws {
         try ensureOpen()
+        if adoptAudioRecordingLanguage, manifest.status != ArchiveStatus.audioOnly {
+            throw HolosError.invalidInput("Only an audio-only recording can adopt a transcript language.")
+        }
         guard TranscriptPointer.validTranscriptID(transcript.id) else {
             throw HolosError.invalidInput("Invalid transcript ID.")
         }
@@ -411,6 +416,13 @@ public actor SessionArchive {
                 guard let data = exports[fileExtension] else { continue }
                 try AtomicFile.write(data, to: SessionPaths.export(fileExtension, in: directory))
             }
+        }
+        if adoptAudioRecordingLanguage {
+            var updated = manifest
+            updated.locale = transcript.locale
+            updated.backend = transcript.backend
+            try Self.writeManifest(updated, in: directory)
+            manifest = updated
         }
         try AtomicFile.writeJSON(TranscriptPointer(transcriptID: transcript.id),
                                  to: SessionPaths.transcriptPointer(directory))

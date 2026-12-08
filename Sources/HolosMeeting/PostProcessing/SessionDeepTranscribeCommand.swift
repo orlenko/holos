@@ -119,6 +119,10 @@ public enum SessionDeepTranscribeCommand {
     public static func canTranscribeAutomatically(session: URL) -> Bool {
         guard let manifest = try? SessionArchive.readManifest(at: session),
               manifest.status != ArchiveStatus.audioOnly else { return false }
+        if manifest.status == ArchiveStatus.recovered {
+            guard let journal = try? SessionArchive.readEvents(at: session),
+                  !TranscriptRebuilder.startedAudioRecordingTranscript(journal.events) else { return false }
+        }
         return languageProblem(session: session) == nil
     }
 

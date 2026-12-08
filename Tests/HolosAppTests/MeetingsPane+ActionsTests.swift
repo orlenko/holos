@@ -46,20 +46,57 @@ struct MeetingsPaneActionsTests {
         let (window, pane) = try LiveMeetingViewTests.meetings(size: .init(width: 601, height: 560), root: temp.url)
         var starts = 0
         pane.onStartRecording = { starts += 1 }
+        var audioStarts = 0
+        pane.onStartAudioRecording = { audioStarts += 1 }
+        pane.show([], people: [:], freeBytes: nil)
         let button = pane.startButton
+        let audio = pane.recordAudioButton
+        #expect(!button.isHidden && !audio.isHidden)
+        #expect(audio.isEnabled)
+        audio.performClick(nil)
+        #expect(audioStarts == 1)
         #expect(button.isEnabled)
         button.performClick(nil)
         #expect(starts == 1)
         pane.update(meetingState: MeetingRecordingControlsTests.active(.recording))
         #expect(!button.isEnabled)
+        #expect(!audio.isEnabled)
         pane.startRecording()
+        pane.recordAudio()
         #expect(starts == 1, "An action arriving after recording starts is refused.")
+        #expect(audioStarts == 1)
         pane.update(meetingState: .idle)
         #expect(button.isEnabled)
         button.performClick(nil)
         #expect(starts == 2)
         window.contentView?.layoutSubtreeIfNeeded()
         #expect(MainWindowNarrowTests.brokenConstraints(in: pane.view).isEmpty)
+    }
+
+    @Test func onlyAnIdleUntranscribedRecordingOffersTheTranscribeAction() throws {
+        let temp = try TemporaryDirectory("meeting-transcribe-action")
+        defer { temp.remove() }
+        var invoked: String?
+        let (_, pane) = try LiveMeetingViewTests.meetings(size: .init(width: 780, height: 560), root: temp.url) {
+            action, summary in if action == .transcribeRecording { invoked = summary.id }
+        }
+        var summary = SessionSummary(id: "recording", directory: temp.url, name: "Recording",
+            createdAt: .now, source: .microphone, state: .audioOnly, manifestStatus: ArchiveStatus.audioOnly,
+            chunkCount: 1, liveness: .exited, hasAudioRecordingFile: true)
+        pane.show([summary], people: [:], freeBytes: nil)
+        #expect(pane.rowActions(summary).contains(.transcribeRecording))
+        let menu = NSMenu()
+        pane.fill(menu, clickedRow: try #require(pane.rowIndex(of: summary.id)))
+        #expect(pane.selectionMenu()?.items.first?.title == "Transcribe Recording…")
+        pane.rowAction(.transcribeRecording, sessionID: summary.id)
+        #expect(invoked == summary.id)
+        pane.update(running: [summary.id: "Transcribing recording…"])
+        #expect(!pane.rowActions(summary).contains(.transcribeRecording))
+        pane.update(running: [:])
+        summary.state = .recovered
+        summary.transcriptID = "transcript"
+        #expect(!pane.rowActions(summary).contains(.transcribeRecording))
+        #expect(pane.rowActions(summary).contains(.revealRecording))
     }
 
     @Test func anOpenMeetingKeepsItsAdvancedActionsWhenItsTitleLeavesTheSearch() throws {

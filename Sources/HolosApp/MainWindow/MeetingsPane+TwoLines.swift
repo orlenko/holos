@@ -45,9 +45,11 @@ extension MeetingsPane {
         let twoLines = MeetingGridColumn.fit(table, width: width)
         guard twoLines != listState.twoLines else { return }
         listState.twoLines = twoLines
-        // The visible title is the accessible name too, so Voice Control's "Click Record" finds it.
-        startButton.title = twoLines ? "Record…" : "Start Recording…"
-        startButton.toolTip = twoLines ? "Start Recording…" : nil
+        // Keep both record actions distinct beside a narrow call window.
+        startButton.title = twoLines ? "Meeting…" : "Start Meeting…"
+        startButton.toolTip = twoLines ? "Start Meeting…" : nil
+        recordAudioButton.title = twoLines ? "Audio…" : "Record Audio…"
+        recordAudioButton.toolTip = twoLines ? "Record Audio…" : nil
         // Every row changes height and the clip view keeps its offset in points: keep the same rows in view, and the
         // selected row too when it was.
         let visible = table.visibleRect

@@ -3,12 +3,89 @@ import CoreGraphics
 import HolosAudio
 import HolosCore
 import HolosMeeting
+import HolosSpeech
 
 extension HolosAppDelegate {
     func audioRecordingItem() -> NSMenuItem {
         let audio = NSMenuItem(title: "Record Audio…", action: #selector(startAudioRecording), keyEquivalent: "")
         audio.target = self
         return audio
+    }
+
+    func chooseAudioRecordingLanguage(_ summary: SessionSummary) {
+        Task { [weak self] in
+            guard let self else { return }
+            await loadLanguages()
+            guard let pane = meeting.meetingsPane, pane.view.window?.isVisible == true else { return }
+            let locales = meetingLocaleGroups.flatMap { $0 }
+            guard !locales.isEmpty else {
+                showMeetingAlert("No transcription languages available", "Try again when the speech languages finish loading.")
+                return
+            }
+            let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
+            picker.setAccessibilityLabel("Recording language")
+            for locale in locales {
+                let item = NSMenuItem(title: DictationLanguage.name(of: locale), action: nil, keyEquivalent: "")
+                item.representedObject = locale
+                picker.menu?.addItem(item)
+            }
+            if let preferred = meetingLocales?.first, let index = locales.firstIndex(of: preferred) {
+                picker.selectItem(at: index)
+            }
+            let alert = NSAlert()
+            alert.messageText = "Transcribe “\(Self.short(summary.displayTitle))”?"
+            alert.informativeText = "Choose the language spoken in the recording. Transcription stays on this Mac and leaves the audio unchanged."
+            alert.accessoryView = picker
+            alert.addButton(withTitle: "Transcribe")
+            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+            guard alert.runModal() == .alertFirstButtonReturn, let locale = picker.selectedItem?.representedObject as? String else {
+                return
+            }
+            guard await prepareRecordingSpeechModel(locale, sessionID: summary.id) else { return }
+            startMeetingCommand(.transcribeRecording, summary,
+                arguments: ["session", "recover", summary.directory.path, "--recording-locale=\(locale)", "--json"],
+                doing: "Transcribing recording…")
+        }
+    }
+
+    private func prepareRecordingSpeechModel(_ locale: String, sessionID: String) async -> Bool {
+        guard let controller = meeting.controller,
+              controller.beginUsing(sessionID, for: "Checking speech model…") else { return false }
+        defer { controller.endUsing(sessionID) }
+        do {
+            let status = try await AppleSpeechEngine.assetStatus(locale: locale, backend: .speech)
+            if status == "installed" { return true }
+            guard status == "supported" || status == "downloading" else {
+                showMeetingAlert("Speech model unavailable", "Choose a different language and try again.")
+                return false
+            }
+            let alert = NSAlert()
+            alert.messageText = "Download \(DictationLanguage.name(of: locale)) speech model?"
+            alert.informativeText = "The audio stays local. Voice is Local will transcribe it when the model is installed."
+            alert.addButton(withTitle: "Download and Transcribe")
+            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+            guard alert.runModal() == .alertFirstButtonReturn else { return false }
+            guard controller.continueUsing(sessionID, for: "Downloading speech model…") else { return false }
+            try await AppleSpeechEngine.installAssets(locale: locale, backend: .speech)
+            return true
+        } catch {
+            showMeetingAlert("Could not prepare the speech model", error.localizedDescription)
+            return false
+        }
+    }
+
+    func showTranscribedRecording(_ summary: SessionSummary) {
+        guard let pane = meeting.meetingsPane, pane.canPresentReview,
+              pane.selectedSessionIDs == [summary.id] else { return }
+        pane.showLive(sessionID: summary.id, directory: summary.directory)
+    }
+
+    static func recordingTranscriptTitle(name: String, code: Int32) -> String {
+        switch code {
+        case 0: "Transcribed “\(name)”."
+        case 3: "Transcribed “\(name)”, with a warning."
+        default: "Voice is Local could not transcribe “\(name)”."
+        }
     }
 
     @objc func startAudioRecording() {

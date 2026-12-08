@@ -71,17 +71,19 @@ public enum TranscriptRebuilder {
     ///   `reused: true`, with `recordingError` when that fails again.
     /// - `progress` reports 0...1 over the audio to replay.
     public static func rebuild(session: URL, lease: ProcessingLease, force: Bool = false, transcribe: Bool = true,
-                               vocabulary: [String]? = nil, makeSpeech: LiveSpeechFactory? = nil,
+                               vocabulary: [String]? = nil, recordingLocale: String? = nil,
+                               makeSpeech: LiveSpeechFactory? = nil,
                                progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> RebuildReport {
         // The lease stays locked, even across a concurrent `release()`, until the rebuild ends.
         try await lease.withUse(for: session) {
             try await rebuildUnderLease(session: session, lease: lease, force: force, transcribe: transcribe,
-                                        vocabulary: vocabulary, makeSpeech: makeSpeech, progress: progress)
+                                        vocabulary: vocabulary, recordingLocale: recordingLocale,
+                                        makeSpeech: makeSpeech, progress: progress)
         }
     }
 
     private static func rebuildUnderLease(session: URL, lease: ProcessingLease, force: Bool, transcribe: Bool,
-                                          vocabulary: [String]?, makeSpeech: LiveSpeechFactory?,
+                                          vocabulary: [String]?, recordingLocale: String?, makeSpeech: LiveSpeechFactory?,
                                           progress: @escaping @Sendable (Double) -> Void) async throws -> RebuildReport {
         if try SessionArchive.isActive(at: session) {
             throw HolosError.unavailable("This meeting is still recording. Stop it before rebuilding its transcript.")
@@ -90,6 +92,9 @@ public enum TranscriptRebuilder {
             log.error("Session \(logID(session), privacy: .public): cannot check the recorder status before a rebuild: \(error.localizedDescription, privacy: .private)")
         }
         let manifest = try SessionArchive.readManifest(at: session)
+        if recordingLocale != nil { try checkAudioRecording(session: session, manifest: manifest) }
+        let locale = recordingLocale ?? manifest.locale
+        let backend: SpeechBackend = recordingLocale == nil ? manifest.backend : .speech
         guard manifest.status != ArchiveStatus.recording, manifest.status != ArchiveStatus.processing else {
             throw HolosError.invalidInput(
                 "This meeting's archive was interrupted and is not recovered yet; run voiceislocal session recover first.")
@@ -152,7 +157,7 @@ public enum TranscriptRebuilder {
             try Task.checkCancellation()
             do {
                 replayed[plan.track] = try await TrackReplayer.replay(
-                    directory: session, track: plan.track, locale: manifest.locale, backend: manifest.backend,
+                    directory: session, track: plan.track, locale: locale, backend: backend,
                     contextualStrings: strings, from: plan.from, makeSpeech: makeSpeech, timeouts: .standard)
             } catch {
                 if error is CancellationError || Task.isCancelled { throw CancellationError() }
@@ -178,14 +183,18 @@ public enum TranscriptRebuilder {
         }
         segments = uniqueIDs(ordered(segments))
         try Task.checkCancellation()
+        if recordingLocale != nil, !segments.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            throw HolosError.incomplete("No speech was recognized. The audio is unchanged; check the language and try again.")
+        }
 
         var replayedSeconds: [String: Double] = [:]
         for track in tracks { replayedSeconds[track] = 0 }
         for plan in plans { replayedSeconds[plan.track] = plan.seconds }
-        let transcript = Transcript(source: session.path, locale: manifest.locale, backend: manifest.backend,
+        let transcript = Transcript(source: session.path, locale: locale, backend: backend,
                                     segments: segments)
         var details = ["transcriptID": transcript.id, "journalSegments": String(journal.count),
                        "replayedSeconds": String(total), "transcribed": String(mayTranscribe)]
+        if recordingLocale != nil { details[Self.audioRecordingDetail] = "true" }
         for track in tracks {
             details["coverageEnd.\(track)"] = String(coverage[track] ?? 0)
             details["replayedSeconds.\(track)"] = String(replayedSeconds[track] ?? 0)
@@ -198,7 +207,8 @@ public enum TranscriptRebuilder {
         // Journaled before the save, so a transcript this rebuild made current is never taken for one the recorder
         // saved, even when recording the rebuild below fails; a failure here changes nothing else.
         try await archive.recordEvent(kind: MeetingEventKind.transcriptRebuilding, details: details)
-        try await archive.saveTranscript(transcript, writeLegacyExports: false)
+        try await archive.saveTranscript(transcript, writeLegacyExports: false,
+                                         adoptAudioRecordingLanguage: recordingLocale != nil)
         // The rebuilt transcript is current from here on, so a later failure is reported with it, not thrown.
         let recordingError = await record(archive, event: details, setStatus: true)
         log.notice("Session \(manifest.id, privacy: .public): transcript rebuilt from \(journal.count, privacy: .public) journal segments, \(total, privacy: .public) s replayed")
@@ -207,6 +217,23 @@ public enum TranscriptRebuilder {
     }
 
     // MARK: - Recording the rebuild
+
+    static let audioRecordingDetail = "audioRecording"
+
+    static func startedAudioRecordingTranscript(_ events: [ArchiveEvent]) -> Bool {
+        events.contains {
+            $0.kind == MeetingEventKind.transcriptRebuilding && $0.details[audioRecordingDetail] == "true"
+        }
+    }
+
+    /// Caller holds the processing lease. A stale app action must not replace a transcript or recover another archive.
+    static func checkAudioRecording(session: URL, manifest: SessionManifest) throws {
+        guard manifest.status == ArchiveStatus.audioOnly, !manifest.chunks.isEmpty,
+              try !SessionFiles.audioDeleted(session: session, sessionID: manifest.id),
+              try SessionFiles.currentTranscript(session: session) == nil else {
+            throw HolosError.unavailable("Choose a saved audio-only recording without a transcript.")
+        }
+    }
 
     /// Records a rebuild whose transcript is current: the status `recovered` (with `setStatus`), then
     /// `transcriptRebuilt` with `event` (when given), then `finish`. Status before the event, so a journaled rebuild

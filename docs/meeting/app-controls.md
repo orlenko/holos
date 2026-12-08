@@ -225,8 +225,8 @@ with the same rules and the same path (`MeetingRecordingControls`,
 `HolosAppDelegate.performMeetingRecordingCommand`; docs/design.md "Live transcript"); from
 the main window the question is a sheet on it.
 
-The Meetings page's Start Recording… button invokes the same start-panel action as the menu bar
-and is off while a meeting starts, records, or saves. On a successful start, the main window
+The Meetings page's Start Meeting… and Record Audio… buttons invoke the same actions as the menu bar
+and are off while a recording starts, records, or saves. On a successful meeting start, the main window
 opens the new meeting's live transcript directly, without waiting for its list row.
 
 The idle menu offers Name Speakers when available, Start Meeting Recording…, Record Audio…, the dictation items,

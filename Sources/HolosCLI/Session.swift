@@ -78,6 +78,8 @@ struct Session: AsyncParsableCommand {
         @Flag(help: "Do not label speakers or rewrite the transcript files afterwards.") var noPostprocess = false
         @Flag(help: "Rebuild the transcript even if it was rebuilt already or the session was not interrupted.")
         var force = false
+        @Option(help: "Transcribe a saved audio-only recording in this language, for example en-CA.")
+        var recordingLocale: String?
         @Flag(help: ArgumentHelp(
             "Transcribe missed audio with today's word list, names and corrections, not the saved vocabulary.",
             discussion: "Only audio transcribed again uses it; saved phrases stay as heard. For this run only: "
@@ -129,7 +131,7 @@ struct Session: AsyncParsableCommand {
             }
             let request = SessionRecoveryCommand.Request(session: session, transcribe: !noTranscribe,
                                                          postProcess: !noPostprocess, force: force,
-                                                         vocabulary: vocabulary)
+                                                         vocabulary: vocabulary, recordingLocale: recordingLocale)
             let outcome = try await SessionRecoveryCommand.run(
                 request, voiceSamples: cliVoiceSamples, diarizer: noPostprocess ? nil : makeDiarizer(engineOverrides: [:]),
                 profiles: SpeakerProfileStore(),

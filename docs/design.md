@@ -370,8 +370,8 @@ The app's windows other than the transient ones are one main window, "Voice is L
 native source-list sidebar and the selected section's content. Sections: Dictation ›
 History (⌘1), Corrections (⌘2), Tidy Up (⌘6, see "Tidy Up"); Meetings › Meetings (⌘3), People (⌘4); Listen ›
 Reading (⌘5, see "Reading section"); Settings (⌘,). A section with nothing in it shows a symbol, a headline, a sentence and
-at most its one action (`SectionEmptyView`): Turn On Dictation in History while dictation is off, Start Recording… in
-Meetings, Open Meetings in People. A status card at
+at most its one action (`SectionEmptyView`): Turn On Dictation in History while dictation is off or Open Meetings in
+People. The recording controls stay in the Meetings header even when the list is empty. A status card at
 the sidebar's bottom shows the dictation state and message, independently of any
 meeting recording. The sidebar can be hidden, so the window fits beside a call's window
 (Teams, Zoom) during a meeting: View › **Hide Sidebar** / **Show Sidebar** (⌃⌘S), the
@@ -1729,16 +1729,20 @@ docs/meeting/deep-transcription.md §4.16 has the stage, files, thresholds and m
 
 ### Audio recordings
 
-Choose **Record Audio…** from the menu bar to capture the microphone without generating a
+Choose **Record Audio…** in the Meetings toolbar or menu bar to capture the microphone without generating a
 transcript or running speaker labelling. When computer audio is already allowed, the source
 picker can include it. **Stop and Save…** closes the recording and combines its captured tracks
 into one M4A file without changing the original chunks. Open the **Audio only** row in Meetings to
-select the file in Finder, where it can be copied, moved, or shared directly.
+select the file in Finder, where it can be copied, moved, or shared directly. To add a transcript,
+choose **Transcribe Recording…** from the row’s ··· menu, then choose the spoken language.
+Voice is Local can download the on-device speech model with permission. The recording stays
+unchanged. Once a transcript is ready, Open shows the meeting and **Show Audio File in Finder**
+still reveals the M4A.
 
 The file lives in the recording's session, under `audio/Recording.m4a`. Delete Audio and Delete
-Meeting remove it along with the original audio. Automatic meeting audio cleanup and automatic
-transcription leave audio-only recordings alone. If the file could not be made, Voice is Local
-keeps the original chunks and the row still opens the archive.
+Meeting remove it along with the original audio. Automatic meeting audio cleanup leaves saved
+recordings alone, including after transcription. If the file could not be made, Voice is Local
+keeps the original chunks and can still transcribe them.
 
 ### Meetings list
 
@@ -1765,8 +1769,8 @@ badges, then its length and the summary (else the people), whole in the name's
 tooltip with the start, length and people. The start time ("10:05 AM" under Today
 and Yesterday, "Tue 9:05 AM" this week, "Oct 27" this year, else "Dec 6, 2025") sits
 at the row's right end, where Open and ··· take its place on the one selected row and
-the one under the pointer. The day headers still say the day, and Start Recording… is
-titled Record…. Badges appear only when there is something to say:
+the one under the pointer. The day headers still say the day. Start Meeting… and Record Audio…
+are titled Meeting… and Audio… in the narrow layout. Badges appear only when there is something to say:
 ● Recording (red), ● Paused, Starting…, Saving…, what a command is doing ("Labelling speakers…",
 "Final transcript queued", "Writing summary…"), Interrupted, Failed, Damaged, Transcript incomplete,
 Audio only, No audio, Speakers not labelled, Speaker labels failed, Language missing; a squeezed
@@ -1811,9 +1815,9 @@ transcript files get the summary, key points and action items (Markdown and JSON
 `voiceislocal session summarize` makes them from Terminal. docs/meeting/titles-summaries.md §4.17 has the
 method, files and measurements.
 
-The Meetings page offers Start Recording… beside the search field, in the accent colour, to open
-the same start panel as the menu bar (with no meetings, the empty list offers it instead).
-It is available while the recorder is idle or failed; recording, starting, and saving keep it off.
+The Meetings page offers Start Meeting… and Record Audio… beside the search field, even with
+an empty list. They open the same start panels as the menu bar. Both are available while the
+recorder is idle or failed; recording, starting, and saving keep them off.
 The ··· beside it holds the selection's Advanced actions and Delete Meeting…, and is off with nothing
 selected; Delete Meeting… is also ⌫, a row's ··· and the right-click menu. A row's Open, Return, and double-click
 all enter the same meeting screen inside the main window. The row context menu keeps Open
