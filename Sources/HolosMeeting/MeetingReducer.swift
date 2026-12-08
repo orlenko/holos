@@ -29,6 +29,8 @@ public struct MeetingStartSettings: Codable, Sendable, Equatable {
     /// The name is the one Voice is Local suggested (the start panel's untouched field, or an empty one): the Meetings
     /// list may show a generated title instead (docs/meeting/titles-summaries.md §4.17). Any name the user typed is theirs.
     public var nameIsDefault = false
+    /// What this start action requests, independent of the saved meeting preferences.
+    public var audioOnly = false
 
     /// The language the recorder transcribes in, or nil for the recorder's default.
     public var locale: String? { locales.first }
@@ -63,13 +65,13 @@ public struct MeetingStartSettings: Codable, Sendable, Equatable {
     }
 
     /// "Meeting 2026-09-23 14:00" in `timeZone`.
-    public static func defaultName(now: Date, timeZone: TimeZone) -> String {
+    public static func defaultName(now: Date, timeZone: TimeZone, prefix: String = "Meeting") -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd HH:mm"
-        return "Meeting \(formatter.string(from: now))"
+        return "\(prefix) \(formatter.string(from: now))"
     }
 
     /// The settings as the recorder accepts them: system audio options only for a source with system audio, others
@@ -342,6 +344,9 @@ public struct MeetingReducer: Sendable, Equatable {
         let ready = status.exit?.postprocessing == .succeeded || status.exit?.postprocessing == .partial
         var effects: [MeetingEffect] = [.finished(sessionID: sessionID, summary: Self.summary(status),
                                                   speakersReady: ready)]
+        if let exit = status.exit, exit.archiveStatus == ArchiveStatus.audioOnly, let warning = exit.message {
+            effects.append(.announce(warning))
+        }
         if ready { effects.append(.offerNaming(sessionID: sessionID, name: status.name)) }
         return effects
     }
@@ -464,7 +469,7 @@ public struct MeetingReducer: Sendable, Equatable {
             case ArchiveStatus.transcriptionIncomplete:
                 parts.append("Part of the transcript is missing; transcribe the saved audio again later.")
             case ArchiveStatus.audioOnly:
-                parts.append("No transcript was made.")
+                parts.append(exit.message ?? "No transcript was made.")
             case ArchiveStatus.incomplete:
                 parts.append("The recording ended with an error: \(exit.message ?? "unknown error").")
             default:

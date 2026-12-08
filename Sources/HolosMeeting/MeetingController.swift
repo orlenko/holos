@@ -232,7 +232,8 @@ struct MeetingControllerTuning: Sendable {
         let settings = settings.normalized(now: now())
         try Self.checkStart(settings, freeSpace: freeSpace, root: root, devices: findInputDevices())
         let sessionID = UUID().uuidString
-        let file = try writeVocabularyFile(sessionID: sessionID, strings: vocabulary(settings.locales))
+        let file = settings.audioOnly ? nil
+            : try writeVocabularyFile(sessionID: sessionID, strings: vocabulary(settings.locales))
         let effects = reducer.reduce(.startRequested(settings, sessionID: sessionID, at: now()))
         lastStatus = nil
         var launchError: (any Error)?

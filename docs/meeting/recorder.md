@@ -452,6 +452,11 @@ disk is finalized normally, and post-processing skips rendering (docs/meeting/po
 
 ### 4.6 Stop path, transcript coverage, timeouts, hand-off (PR2a)
 
+For **Record Audio…** (docs/design.md "Audio recordings"), no transcript or speaker labels are
+made. After finishing the chunks and manifest, the recorder holds the writer lock while rendering
+and publishing the M4A. It publishes only the complete file and reports export failure separately
+from the saved capture.
+
 After `finish(reason)` the loop exits and `RecordingWorkflow.run` does, in order:
 
 1. **Stop capture** with a 5 s timeout. On timeout, abandon the stream, log, and record

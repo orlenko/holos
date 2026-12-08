@@ -208,7 +208,7 @@ extension HolosAppDelegate: NSMenuDelegate {
         meeting.menuLayout = MeetingMenuLayout(controller.state)
         switch controller.state {
         case .idle:
-            menu.addItem(startItem())
+            addNewRecordingItems(to: menu)
             if let notice = meeting.notice { menu.addItem(disabledLine(notice, indent: 1)) }
         case .starting:
             // The recorder notices a stop only once its start returns (after a permission prompt is answered), so
@@ -232,7 +232,7 @@ extension HolosAppDelegate: NSMenuDelegate {
             line.toolTip = message
             menu.addItem(line)
             menu.addItem(item("Dismiss", #selector(dismissMeetingFailure)))
-            menu.addItem(startItem())
+            addNewRecordingItems(to: menu)
         }
         menu.addItem(.separator())
     }
@@ -278,11 +278,11 @@ extension HolosAppDelegate: NSMenuDelegate {
         }
     }
 
-    private func startItem() -> NSMenuItem {
-        MenuBarItem.prominent("Start Meeting Recording…", symbol: "record.circle.fill", target: self,
-                              action: #selector(startMeetingRecording))
+    private func addNewRecordingItems(to menu: NSMenu) {
+        menu.addItem(MenuBarItem.prominent("Start Meeting Recording…", symbol: "record.circle.fill", target: self,
+                                          action: #selector(startMeetingRecording)))
+        menu.addItem(audioRecordingItem())
     }
-
     private func disabledLine(_ title: String, indent: Int = 0) -> NSMenuItem {
         let line = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         line.isEnabled = false
@@ -438,7 +438,7 @@ extension HolosAppDelegate: NSMenuDelegate {
     static func savingText(_ status: RecorderStatus?, name: String?) -> String {
         let meetingName = short(status?.name ?? name ?? "meeting")
         guard let status else { return "Saving \(meetingName)…" }
-        if status.phase == .transcribing { return "Saving \(meetingName) — finishing the transcript…" }
+        if status.phase == .transcribing { return savingCaptureText(status, name: meetingName) }
         guard let progress = status.progress else { return "Saving \(meetingName)…" }
         let percent = progress.fraction.map { " \(Int((min(1, max(0, $0)) * 100).rounded()))%" } ?? ""
         let what = switch progress.stage {

@@ -60,7 +60,9 @@ extension Recorder {
         Self.log.notice("Session \(self.archive.id, privacy: .public) stopped capture (\(stopReason.rawValue, privacy: .public))")
         try await archive.setStatus(ArchiveStatus.processing)
         await setPhase(.transcribing)
-        reporter.message("Audio saved. Finishing transcription; Ctrl-C exits processing and preserves the audio archive.")
+        if !options.recordOnly {
+            reporter.message("Audio saved. Finishing transcription; Ctrl-C exits processing and preserves the audio archive.")
+        }
         // 2–3. Finish live speech; replay only what it missed, and merge at word level.
         var segments: [TranscriptSegment] = []
         var transcriptErrors: [String] = []
@@ -141,10 +143,10 @@ extension Recorder {
         // between capture and post-processing.
         var lease: ProcessingLease?
         var leaseCancelled = false
-        // A configured hook that cannot run is reported as a failed post-processing, never as nil: nil means no
-        // hook was configured (`--no-postprocess`, `--record-only`), and callers map the two differently (§1.4).
+        // A configured hook that cannot run is reported as failed. The shareable audio-only mode instead keeps the
+        // writer lock for the audio export and does not call a post-processing hook.
         var postRecord: PostProcessingRecord?
-        if dependencies.postProcess != nil {
+        if !(options.recordOnly && options.exportAudio), dependencies.postProcess != nil {
             do {
                 switch try await acquireLease() {
                 case .acquired(let acquired): lease = acquired
@@ -184,15 +186,26 @@ extension Recorder {
                 throw CancellationError()
             }
         }
+        var audioFileWarning: String?
+        if options.recordOnly && options.exportAudio {
+            do {
+                try await AudioRecordingFile.export(session: archive.directory)
+            } catch {
+                audioFileWarning = "The audio archive was saved, but the shareable audio file could not be made."
+                Self.log.error("Audio export did not complete (\(ProcessSpawner.logCategory(error), privacy: .public))")
+            }
+        }
         // 8–9. status.json says exited, then the lease is released, so no one reads a `postprocessing` status without
         // a lock as a dead recorder; leftover requests are deleted.
-        await exitSequence.finish(RecorderExit(archiveStatus: finalStatus, reason: stopReason,
+        await exitSequence.finish(RecorderExit(archiveStatus: finalStatus, reason: stopReason, message: audioFileWarning,
                                                postprocessing: postRecord?.state,
                                                postprocessingMessage: postRecord?.message),
                                   releasing: lease)
+        if options.exportAudio { try Task.checkCancellation() }
         return RecordingOutcome(sessionID: archive.id, directory: archive.directory, archiveStatus: finalStatus,
                                 stopReason: stopReason, transcriptID: transcriptID,
-                                transcriptErrors: transcriptErrors, postProcessing: postRecord)
+                                transcriptErrors: transcriptErrors, postProcessing: postRecord,
+                                audioFileWarning: audioFileWarning)
     }
 
     /// Epoch 0 ended before its first frame: nothing was recorded.

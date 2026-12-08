@@ -114,9 +114,11 @@ enum MeetingRecordingCommands {
         static let keepButton = "Keep Recording"
 
         @MainActor
-        init(name: String) {
+        init(name: String, audioOnly: Bool = false) {
             message = "Stop and save “\(HolosAppDelegate.short(name))”?"
-            information = "Voice is Local then labels speakers, which takes about 2 minutes for a 3-hour meeting, or about 5 when it also detects languages. Keep the lid open until it finishes; the next meeting can start once it has."
+            information = audioOnly
+                ? "Keep the lid open while Voice is Local prepares one audio file. No transcript will be made."
+                : "Voice is Local then labels speakers, which takes about 2 minutes for a 3-hour meeting, or about 5 when it also detects languages. Keep the lid open until it finishes; the next meeting can start once it has."
         }
     }
 
@@ -144,7 +146,7 @@ enum MeetingRecordingCommands {
                 recording.confirmStop()
             case .stopAndSave:
                 guard case .active(_, let status) = recording.state else { return false }
-                confirm(StopQuestion(name: status.name)) { [weak recording] confirmed in
+                confirm(StopQuestion(name: status.name, audioOnly: status.recordsWithoutTranscript)) { [weak recording] confirmed in
                     guard confirmed, let recording else { return }
                     let now = MeetingRecordingControls(recording)
                     guard now.sessionID == id, now.stop == .stopAndSave, now.stopEnabled else { return }
