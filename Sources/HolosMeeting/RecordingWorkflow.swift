@@ -15,6 +15,7 @@ public struct RecordingOptions: Sendable, Equatable {
     public var root: URL
     /// Stop automatically after this many seconds of session time.
     public var duration: Double?
+    public var allowMicrophonePrompt = true
     /// Save audio without speech recognition.
     public var recordOnly: Bool
     /// Also write a shareable media file. Applies only to an audio-only recording.
@@ -539,8 +540,8 @@ final class Recorder {
             try await capture.start(CaptureRequest(source: plan.source,
                                                    applicationBundleID: options.applicationBundleID,
                                                    timelineOffset: 0, microphone: options.microphone,
-                                                   screen: options.screen,
-                                                   sessionDirectory: options.screen == nil ? nil : archive.directory))
+                                                   screen: options.screen, sessionDirectory: options.screen == nil ? nil : archive.directory,
+                                                   allowMicrophonePrompt: options.allowMicrophonePrompt))
         } catch {
             dependencies.stop.restoreDefaultHandlers()
             for feed in live.values { await feed.cancel() }

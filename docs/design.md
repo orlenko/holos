@@ -1739,6 +1739,13 @@ Voice is Local can download the on-device speech model with permission. The reco
 unchanged. Once a transcript is ready, Open shows the meeting and **Show Audio File in Finder**
 still reveals the M4A.
 
+For quick capture, choose a chord under **Settings › Meetings › Audio recording shortcut**.
+It is off by default. Tap the chord from any app to start recording the system-default microphone
+without bringing Voice is Local forward. Tap again to stop and save, without a confirmation.
+The shortcut needs microphone access already granted, and it never captures computer sound
+or screen contents. It only stops audio recordings started by Voice is Local. Use the Record
+Audio panel when the recording also needs computer sound.
+
 The file lives in the recording's session, under `audio/Recording.m4a`. Delete Audio and Delete
 Meeting remove it along with the original audio. Automatic meeting audio cleanup leaves saved
 recordings alone, including after transcription. If the file could not be made, Voice is Local

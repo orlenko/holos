@@ -18,6 +18,8 @@ struct SetupState {
     var recordSystemAudio = true
     /// Meetings capture the screen (`MeetingScreenPreference`, off by default).
     var screenCaptureDefault = false
+    var recordingShortcut = AudioRecordingHotkeyChoice.off
+    var recordingShortcutProblem: String?
     /// nil while the asset check is still running.
     var assets: String?
     var installingAssets: Bool

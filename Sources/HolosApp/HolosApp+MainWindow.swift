@@ -68,7 +68,8 @@ extension HolosAppDelegate {
                 language: { [weak self] identifier in self?.changeLanguage(to: identifier) },
                 shortcut: { [weak self] mode, choice in self?.changeShortcut(mode, to: choice) },
                 retention: { [weak self] retention in self?.changeHistoryRetention(to: retention) },
-                appearance: { [weak self] choice in self?.changeAppearance(to: choice) }))
+                appearance: { [weak self] choice in self?.changeAppearance(to: choice) },
+                recordingShortcut: { [weak self] choice in self?.changeAudioRecordingShortcut(choice) }))
         }
     }
 

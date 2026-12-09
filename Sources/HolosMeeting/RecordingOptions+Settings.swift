@@ -32,5 +32,6 @@ extension RecordingOptions {
                   microphone: settings.recorderMicrophone, languages: settings.recorderLanguages,
                   screen: settings.screen, nameSource: settings.nameIsDefault ? .default : .user,
                   exportAudio: settings.audioOnly)
+        allowMicrophonePrompt = settings.allowMicrophonePrompt
     }
 }

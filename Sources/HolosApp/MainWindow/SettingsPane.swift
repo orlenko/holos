@@ -49,7 +49,6 @@ final class SettingsPane: NSViewController, MainSectionContent, NSSearchFieldDel
         var context: [NSView] = []
         /// A status row, which its state can hide (Input Monitoring).
         var action: SetupAction?
-        /// What Return focuses, when it takes the focus.
         var focus: NSView?
     }
 
@@ -60,9 +59,11 @@ final class SettingsPane: NSViewController, MainSectionContent, NSSearchFieldDel
         var shortcut: (DictationShortcutMode, HotkeyChoice) -> Void
         var retention: (HistoryRetention) -> Void
         var appearance: (AppearanceChoice) -> Void
+        var recordingShortcut: (AudioRecordingHotkeyChoice) -> Void = { _ in }
     }
 
     let recognition = AccurateDictationControls()
+    let recordingShortcutView = RecordingShortcutSettingsView()
     private let callbacks: Callbacks
     private let openAtLaunchToggle = NSButton(checkboxWithTitle: "Open the Voice is Local window when it starts",
                                               target: nil, action: nil)
@@ -374,7 +375,6 @@ final class SettingsPane: NSViewController, MainSectionContent, NSSearchFieldDel
             + "and suggests them in later meetings. Turn it off or forget voices in People.", button: "Open People")
         rows[.people]?.icon.image = NSImage(systemSymbolName: "person.2", accessibilityDescription: nil)
         rows[.people]?.icon.contentTintColor = .secondaryLabelColor
-
         addItem(.meetings, recordSystemAudioToggle.title, caption: SettingsCaption.recordSystemAudio.searchText,
                 keywords: ["system sound", "computer audio", "calls", "zoom", "video"],
                 views: [recordSystemAudioToggle, detail], focus: recordSystemAudioToggle)
@@ -392,12 +392,12 @@ final class SettingsPane: NSViewController, MainSectionContent, NSSearchFieldDel
         addRowItem(.meetings, .deepTranscriptionModel, keywords: ["whisper", "model", "download"])
         addRowItem(.meetings, .people, keywords: ["people", "voices", "names", "voice profiles"])
         let audio = meetingAudioSettings()
-        return card(.meetings, [recordSystemAudioToggle, detail, screenCaptureToggle, screenDetail,
+        return card(.meetings, [recordingShortcutRow(onChoose: callbacks.recordingShortcut),
+                                recordSystemAudioToggle, detail, screenCaptureToggle, screenDetail,
                                 deepTranscriptionToggle, deepDetail, meetingSummariesToggle, summariesDetail, audio, grid],
-                    widths: [detail, screenDetail, deepDetail, summariesDetail, audio, grid])
+                    widths: [recordingShortcutView, detail, screenDetail, deepDetail, summariesDetail, audio, grid])
     }
 
-    /// Settings › Reading: what new readings in the Reading section start with, and where their files go.
     private func readingCard() -> NSView {
         let grid = makeGrid()
         readingVoicePopup.onChoose = { ReadingPreferences.voice = $0 }
@@ -611,7 +611,6 @@ final class SettingsPane: NSViewController, MainSectionContent, NSSearchFieldDel
                                 liveTitle: liveTitle, views: views, context: context, focus: focus))
     }
 
-    /// A status row (`addRow`): its title and detail line as shown when searched.
     func addRowItem(_ chapter: SettingsChapter, _ action: SetupAction, title: String? = nil, keywords: [String]) {
         guard let row = rows[action] else { return }
         let titleLabel = row.title
@@ -689,6 +688,7 @@ final class SettingsPane: NSViewController, MainSectionContent, NSSearchFieldDel
         let language = DictationLanguage.name(of: state.locale)
         updateLanguagePopup(state)
         updateShortcutRows(state)
+        recordingShortcutView.update(state.recordingShortcut, problem: state.recordingShortcutProblem)
         setRowHidden(.assets, state.shortcuts.live == .off)
         select(retentionPopup, state.historyRetention.rawValue)
         openAtLaunchToggle.state = state.openWindowAtLaunch ? .on : .off

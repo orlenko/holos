@@ -479,3 +479,13 @@ unverified Accessibility write, inspect the target before using Copy.
 
 The CLI workflows are unchanged. For separate microphone/system-audio recording
 and archive checks, use the [live-recording checklist](hardware-validation.md).
+
+### Audio recording shortcut
+
+On the signed build, confirm **Settings › Meetings › Audio recording shortcut** starts Off.
+Grant microphone access, choose a chord, and switch to another app. Tap once and check the
+menu bar shows recording without raising the Voice is Local window. Hold and release the
+chord once to stop. Confirm there is one M4A in Meetings, no transcript yet, and that
+**Transcribe Recording…** is available. Check that the shortcut does not stop a regular
+meeting, and that turning it Off releases the chord without stopping an active recording.
+On a test login without microphone access, a shortcut start should fail without a permission prompt.

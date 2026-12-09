@@ -144,7 +144,8 @@ extension Recorder {
                                      offsetHostTime: offsetHostTime, screen: options.screen,
                                      sessionDirectory: options.screen == nil ? nil : archive.directory,
                                      initialSystemUnavailable: initialSystemUnavailable,
-                                     boundaryReason: lastGapReason ?? .captureRestarted)
+                                     boundaryReason: lastGapReason ?? .captureRestarted,
+                                     allowMicrophonePrompt: options.allowMicrophonePrompt)
         let starting = Task { @MainActor in try await capture.start(request) }
         let startedAt: Double
         switch await awaitWithTimeout(limit, { try await starting.value }) {
