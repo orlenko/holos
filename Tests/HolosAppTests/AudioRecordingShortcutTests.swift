@@ -22,10 +22,10 @@ struct AudioRecordingShortcutTests {
         let press: @MainActor () -> Void = { presses += 1 }
         shortcut.restore(onTap: press)
         #expect(shortcut.choice == .off && installed.isEmpty)
-        shortcut.configure(.controlOptionShiftR, onTap: press)
+        shortcut.configure(.controlShiftCommandR, onTap: press)
         let chord = try #require(installed.first)
-        shortcut.configure(.controlOptionShiftM, onTap: press)
-        #expect(shortcut.choice == .controlOptionShiftR)
+        shortcut.configure(.controlShiftCommandM, onTap: press)
+        #expect(shortcut.choice == .controlShiftCommandR)
         #expect(shortcut.registrationProblem?.contains("another app") == true)
         #expect(!chord.stopped)
         chord.activate()
@@ -48,7 +48,7 @@ struct AudioRecordingShortcutTests {
             return chord
         }
         var presses = 0
-        shortcut.configure(.controlOptionShiftR) { presses += 1 }
+        shortcut.configure(.controlShiftCommandR) { presses += 1 }
         let chord = try #require(installed)
         shortcut.sessionChanged(.sleep, suspending: true)
         shortcut.sessionChanged(.inactiveSession, suspending: true)
@@ -108,7 +108,7 @@ struct AudioRecordingShortcutTests {
         view.onChoose = { chosen = $0 }
         view.popup.selectItem(at: 1)
         NSApplication.shared.sendAction(try #require(view.popup.action), to: view.popup.target, from: view.popup)
-        #expect(chosen == .controlOptionShiftR)
+        #expect(chosen == .controlShiftCommandR)
         view.update(.off, problem: "In use")
         #expect(view.popup.selectedItem?.title == "Off")
     }

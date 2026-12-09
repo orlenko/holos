@@ -57,10 +57,11 @@ struct HotkeyTap {
     /// ⌃⌥⌘R: read the selection aloud.
     nonisolated public static let readSelection = Chord(keyCode: UInt32(kVK_ANSI_R),
                                             modifiers: UInt32(controlKey | optionKey | cmdKey), title: "⌃⌥⌘R")
+    // No Option modifier: the hold-to-dictate tap can reserve Right Option before later modifiers go down.
     nonisolated public static let recordAudioR = Chord(keyCode: UInt32(kVK_ANSI_R),
-                                            modifiers: UInt32(controlKey | optionKey | shiftKey), title: "⌃⌥⇧R")
+                                            modifiers: UInt32(controlKey | shiftKey | cmdKey), title: "⌃⇧⌘R")
     nonisolated public static let recordAudioM = Chord(keyCode: UInt32(kVK_ANSI_M),
-                                            modifiers: UInt32(controlKey | optionKey | shiftKey), title: "⌃⌥⇧M")
+                                            modifiers: UInt32(controlKey | shiftKey | cmdKey), title: "⌃⇧⌘M")
     /// "HLOS": the signature of this app's hot key IDs.
     private static let signature: OSType = 0x484C_4F53
     private static var lastID: UInt32 = 0

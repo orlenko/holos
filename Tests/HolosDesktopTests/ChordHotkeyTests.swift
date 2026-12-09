@@ -1,7 +1,16 @@
+import Carbon
 import Testing
 @testable import HolosDesktop
 
 struct ChordHotkeyTests {
+    @Test(arguments: AudioRecordingHotkeyChoice.allCases.filter { $0 != .off })
+    func recordingChordsDoNotUseTheHoldToDictateKeys(choice: AudioRecordingHotkeyChoice) throws {
+        let chord = try #require(choice.chord)
+        #expect(chord.modifiers & UInt32(optionKey) == 0, "Right Option must not arm dictation before the chord.")
+        #expect(chord.keyCode != UInt32(kVK_Space), "The other dictation shortcuts use Space.")
+        #expect(chord != ChordHotkey.readSelection)
+    }
+
     @Test func aCompletedTapActsOnceAndRepeatsDoNotToggle() {
         var tap = HotkeyTap()
         let input = [false, true, true, false, false, true, false]
