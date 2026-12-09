@@ -200,7 +200,7 @@ struct MeetingControllerTuning: Sendable {
 
     /// Disk and microphone checks, writes the vocabulary file (0600), then launches. Throws with the start
     /// panel's error text.
-    public func start(_ settings: MeetingStartSettings) throws {
+    public func start(_ settings: MeetingStartSettings, id: UUID = UUID()) throws {
         switch state {
         case .idle, .failed(nil, _): break
         case .failed(let failedID?, _):
@@ -231,7 +231,7 @@ struct MeetingControllerTuning: Sendable {
         }
         let settings = settings.normalized(now: now())
         try Self.checkStart(settings, freeSpace: freeSpace, root: root, devices: findInputDevices())
-        let sessionID = UUID().uuidString
+        let sessionID = id.uuidString
         let file = settings.audioOnly ? nil
             : try writeVocabularyFile(sessionID: sessionID, strings: vocabulary(settings.locales))
         let effects = reducer.reduce(.startRequested(settings, sessionID: sessionID, at: now()))

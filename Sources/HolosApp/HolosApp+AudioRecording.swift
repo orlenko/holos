@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import HolosAudio
 import HolosCore
+import HolosDesktop
 import HolosMeeting
 import HolosSpeech
 
@@ -104,19 +105,63 @@ extension HolosAppDelegate {
         NSApplication.shared.activate()
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
-        let name = MeetingStartSettings.defaultName(now: Date(), timeZone: .current, prefix: "Recording")
-        var settings = MeetingStartSettings(name: name,
-            source: sources.indexOfSelectedItem == 1 ? .microphoneAndSystem : .microphone,
-            microphone: .systemDefault)
-        settings.audioOnly = true
-        meeting.notice = nil
         do {
-            try controller.start(settings)
+            try beginAudioRecording(controller, source: sources.indexOfSelectedItem == 1 ? .microphoneAndSystem : .microphone)
             showMeetingsWindow(selecting: controller.state.sessionID)
         } catch {
             let failure = NSAlert(error: error)
             failure.runModal()
         }
+    }
+
+    private func beginAudioRecording(_ controller: MeetingController, source: AudioSource,
+                                     allowMicrophonePrompt: Bool = true) throws {
+        let name = MeetingStartSettings.defaultName(now: Date(), timeZone: .current, prefix: "Recording")
+        var settings = MeetingStartSettings(name: name, source: source, microphone: .systemDefault)
+        settings.audioOnly = true
+        settings.allowMicrophonePrompt = allowMicrophonePrompt
+        meeting.notice = nil
+        try meeting.recordingShortcut.launchOwnedRecording { try controller.start(settings, id: $0) }
+    }
+
+    func setUpAudioRecordingShortcut() {
+        meeting.recordingShortcut.restore { [weak self] in self?.toggleAudioRecordingFromShortcut() }
+    }
+
+    func changeAudioRecordingShortcut(_ choice: AudioRecordingHotkeyChoice) {
+        meeting.recordingShortcut.configure(choice) { [weak self] in self?.toggleAudioRecordingFromShortcut() }
+        updateSettings()
+    }
+
+    private func toggleAudioRecordingFromShortcut() {
+        guard let controller = meeting.controller else { return }
+        let intent = AudioRecordingShortcutIntent.decide(controller.state, recordingID: meeting.recordingShortcut.recordingID,
+            stopEnabled: MeetingRecordingControls(controller).stopEnabled)
+        switch intent {
+        case .stop:
+            // No confirmation for the explicitly enabled toggle. Permission is never checked on stop.
+            controller.confirmStop()
+        case .start:
+            guard NSApp.modalWindow == nil else { return }
+            guard AudioCapture.microphonePermission == "authorized" else {
+                audioRecordingShortcutProblem("Allow microphone access in Voice is Local Settings before using the recording shortcut.")
+                return
+            }
+            do {
+                try beginAudioRecording(controller, source: .microphone, allowMicrophonePrompt: false)
+            } catch {
+                audioRecordingShortcutProblem(error.localizedDescription)
+            }
+        case .alreadyBusy:
+            audioRecordingShortcutProblem("The recording shortcut does not stop the current meeting or an external recording.")
+        case .wait:
+            break
+        }
+    }
+
+    private func audioRecordingShortcutProblem(_ message: String) {
+        meeting.notice = message
+        if isBusy { rebuildMenu() } else { show(message, attention: true) }
     }
 
     static func savingCaptureText(_ status: RecorderStatus, name: String) -> String {

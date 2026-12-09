@@ -7,8 +7,8 @@ read-aloud shortcut and reading the selected text.
 - `GlobalHotkeyMonitor` (`@MainActor`): one `CGEvent` tap for the two `DictationShortcuts`, reporting which mode began;
   `HotkeyStartError` says why it could not start (Accessibility not granted, tap refused). The press/release logic
   is a pure `HotkeyReducer`.
-- `ChordHotkey` (`@MainActor`): a Carbon hot key for a key chord (`readSelection`, ⌃⌥⌘R), needing no permission;
-  `ChordHotkeyError` says when another app holds it.
+- `ChordHotkey` (`@MainActor`): a Carbon key chord for Read Aloud or an exclusive audio-recording tap, needing
+  no keyboard permission; `ChordHotkeyError` says when another app holds it.
 - `SelectedText` (`@MainActor`): the front app's selected text through Accessibility, never through the pasteboard;
   `SelectedTextError` says why there is none.
 - `TextInsertion` (`@MainActor`): `captureTarget()` snapshots the focused element and selection at key-down as an

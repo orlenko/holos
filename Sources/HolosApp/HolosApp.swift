@@ -285,7 +285,7 @@ final class HolosAppDelegate: NSObject, NSApplicationDelegate {
         setupRefreshTask?.cancel(); assistantRefreshTask?.cancel(); stopNaturalVoiceHelpers()
         AccurateDictationWorker.discardHistoryAudioAtQuit(historyAudio?.writer)
         historyAudio = nil
-        monitor?.stop(); controller?.cancel()
+        meeting.recordingShortcut.stop(); monitor?.stop(); controller?.cancel()
         AccurateDictationWorker.finishCleanupAtQuit()
         history.stop()
         switch history.flush(timeout: 5) {
@@ -1411,14 +1411,14 @@ final class HolosAppDelegate: NSObject, NSApplicationDelegate {
         mainWindow.updateStatus(mainStatus())
         guard mainWindow.current == .settings,
               let settings = mainWindow.existingController(for: .settings) as? SettingsPane else { return }
-        let speakerLabels = speakerLabelsSetupState()
-        let deep = deepTranscriptionSetupState()
+        let speakerLabels = speakerLabelsSetupState(), deep = deepTranscriptionSetupState()
         settings.update(SetupState(
             microphone: AudioCapture.microphonePermission, accessibility: AXIsProcessTrusted(),
             inputMonitoring: CGPreflightListenEventAccess(), inputMonitoringNeeded: inputMonitoringNeeded,
             systemAudio: CGPreflightScreenCaptureAccess(),
             recordSystemAudio: MeetingAppState.recordSystemAudio,
             screenCaptureDefault: MeetingAppState.screenCaptureDefault,
+            recordingShortcut: meeting.recordingShortcut.choice, recordingShortcutProblem: meeting.recordingShortcut.registrationProblem,
             assets: assetState, installingAssets: installingAssets,
             dictationEnabled: enabled, enabling: enabling, busy: isBusy, shortcutTitle: shortcutTitle,
             shortcuts: dictationShortcuts, shortcutChangeable: canChangeShortcut,
@@ -1557,12 +1557,12 @@ final class HolosAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func dictationSessionChanged(_ reason: DictationSessionPolicy.Interruption, suspending: Bool) {
+        meeting.recordingShortcut.sessionChanged(reason, suspending: suspending)
         guard suspending else { if dictationSession.resume(from: reason) { enable() }; resumeDeferredDictationSetup(); return }
         dictationSession.suspend(for: reason, wasEnabled: enabled || enabling)
         disable(persist: false)
         discardResult()
         show("Paused — dictation resumes when you return")
     }
-
     @objc private func quit() { NSApplication.shared.terminate(nil) }
 }

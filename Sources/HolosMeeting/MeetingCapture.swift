@@ -26,15 +26,18 @@ public struct CaptureRequest: Sendable, Equatable {
     /// The recorder already closed the previous epoch for this reason (pause/sleep/restart).
     /// A first system frame must not replace that boundary with a generic startup-gap reason.
     public var boundaryReason: GapReason?
+    public var allowMicrophonePrompt: Bool
 
     public init(source: AudioSource, applicationBundleID: String? = nil, timelineOffset: Double = 0,
                 microphone: MicrophoneSelection = .systemDefault, offsetHostTime: Double? = nil,
                 screen: ScreenCaptureTarget? = nil, sessionDirectory: URL? = nil,
-                initialSystemUnavailable: Bool = false, boundaryReason: GapReason? = nil) {
+                initialSystemUnavailable: Bool = false, boundaryReason: GapReason? = nil,
+                allowMicrophonePrompt: Bool = true) {
         self.source = source; self.applicationBundleID = applicationBundleID; self.timelineOffset = timelineOffset
         self.microphone = microphone; self.offsetHostTime = offsetHostTime
         self.screen = screen; self.sessionDirectory = sessionDirectory
         self.initialSystemUnavailable = initialSystemUnavailable; self.boundaryReason = boundaryReason
+        self.allowMicrophonePrompt = allowMicrophonePrompt
     }
 }
 
@@ -82,7 +85,8 @@ extension MeetingCapture {
     public func start(_ request: CaptureRequest) async throws {
         try await capture.start(source: request.source, applicationBundleID: request.applicationBundleID,
                                 timelineOffset: request.timelineOffset, microphone: request.microphone,
-                                timelineOffsetHostTime: request.offsetHostTime)
+                                timelineOffsetHostTime: request.offsetHostTime,
+                                allowMicrophonePrompt: request.allowMicrophonePrompt)
         if let target = request.screen, let session = request.sessionDirectory {
             let screen = MeetingScreenCapture()
             self.screen = screen

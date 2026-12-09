@@ -130,6 +130,12 @@ public final class AudioCapture {
         }
     }
 
+    static func authorizeMicrophone(allowPrompt: Bool, isAuthorized: () -> Bool,
+                                    request: () async -> Bool) async -> Bool {
+        if allowPrompt { return await request() }
+        return isAuthorized()
+    }
+
     /// Starts capture on a timeline that begins now (offset 0) with the system default input. Dictation uses this.
     public func start(source: AudioSource, applicationBundleID: String? = nil) async throws {
         try await start(source: source, applicationBundleID: applicationBundleID, timelineOffset: 0,
@@ -159,7 +165,8 @@ public final class AudioCapture {
     /// `.builtIn` capture throws `HolosError.unavailable` when the Mac has no built-in microphone right now (lid closed
     /// in clamshell mode). `source: .system` records no microphone at all.
     public func start(source: AudioSource, applicationBundleID: String?, timelineOffset: Double,
-                      microphone: MicrophoneSelection, timelineOffsetHostTime: Double? = nil) async throws {
+                      microphone: MicrophoneSelection, timelineOffsetHostTime: Double? = nil,
+                      allowMicrophonePrompt: Bool = true) async throws {
         try checkStartCancellation()
         guard !started else { throw HolosError.invalidInput("Capture is already running.") }
         guard timelineOffset.isFinite, timelineOffset >= 0 else {
@@ -169,7 +176,9 @@ public final class AudioCapture {
             throw HolosError.invalidInput("The capture timeline offset's host time must be a finite number.")
         }
         if source != .system {
-            let granted = await AVCaptureDevice.requestAccess(for: .audio)
+            let granted = await Self.authorizeMicrophone(allowPrompt: allowMicrophonePrompt,
+                isAuthorized: { Self.microphonePermission == "authorized" },
+                request: { await AVCaptureDevice.requestAccess(for: .audio) })
             try checkStartCancellation()
             guard granted else {
                 throw HolosError.permissionDenied("Microphone access is required. Enable it for Voice is Local or your terminal in System Settings > Privacy & Security > Microphone.")

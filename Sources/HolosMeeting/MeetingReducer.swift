@@ -31,6 +31,8 @@ public struct MeetingStartSettings: Codable, Sendable, Equatable {
     public var nameIsDefault = false
     /// What this start action requests, independent of the saved meeting preferences.
     public var audioOnly = false
+    /// A shortcut must never request microphone permission from the capture process.
+    public var allowMicrophonePrompt = true
 
     /// The language the recorder transcribes in, or nil for the recorder's default.
     public var locale: String? { locales.first }

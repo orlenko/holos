@@ -30,6 +30,7 @@ final class MeetingAppState {
     }
 
     var controller: MeetingController?
+    let recordingShortcut = AudioRecordingShortcut()
     var maintenance: MaintenanceLauncher?
     /// Runs the maintenance commands whose output the app reads (`CommandRunner`).
     var commands: CommandRunner? { maintenance.map { CommandRunner(launcher: $0) } }
@@ -143,6 +144,7 @@ extension HolosAppDelegate: NSMenuDelegate {
         meeting.controller = controller
         meeting.maintenance = maintenance
         controller.attachOnLaunch()
+        setUpAudioRecordingShortcut()
         refreshSpeakerModels()
         setUpDeepTranscription()
         setUpMeetingSummaries()

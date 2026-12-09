@@ -47,6 +47,7 @@ struct Record: AsyncParsableCommand {
         @Option(help: "Automatically stop after this many seconds.") var duration: Double?
         @Flag(help: "Save audio without running speech recognition.") var recordOnly = false
         @Flag(help: .hidden) var exportAudio = false
+        @Flag(help: .hidden) var noMicrophonePrompt = false
         @Flag(help: "Skip post-processing (speaker labels) after the recording.") var noPostprocess = false
         @Option(help: "Capture system audio only from this running application bundle ID.") var app: String?
         @Option(help: "The new session's ID, a UUID; no session with this ID may exist yet.") var sessionId: String?
@@ -102,7 +103,7 @@ struct Record: AsyncParsableCommand {
             // With --languages, the first is transcribed live, and every one again after the recording (docs/meeting/languages.md §4.14).
             let (locale, languages) = exportAudio ? (RecordingOptions.audioOnlyLocale, [])
                 : await meetingLanguages.resolved(recognition)
-            let options = RecordingOptions(name: name ?? "Meeting", source: source, locale: locale,
+            var options = RecordingOptions(name: name ?? "Meeting", source: source, locale: locale,
                                            backend: recognition.backend, root: directory.map(fileURL) ?? HolosPaths.sessions,
                                            duration: duration, recordOnly: recordOnly, applicationBundleID: app,
                                            vocabulary: vocabulary, sessionID: sessionId, othersInRoom: othersInRoom,
@@ -113,6 +114,7 @@ struct Record: AsyncParsableCommand {
                                            screen: ScreenCaptureTarget(rawValue: screen.rawValue),
                                            nameSource: name == nil || defaultName ? .default : .user,
                                            exportAudio: exportAudio)
+            options.allowMicrophonePrompt = !noMicrophonePrompt
             let dependencies = RecordingDependencies.live(stop: SignalStopController(), reporter: ConsoleReporter(),
                 postProcess: noPostprocess || recordOnly ? nil : recordingPostProcessHook())
             let outcome = try await RecordingWorkflow.run(options, dependencies: dependencies)

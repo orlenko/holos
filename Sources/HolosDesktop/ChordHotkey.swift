@@ -9,20 +9,43 @@ public enum ChordHotkeyError: Error, LocalizedError, Equatable, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .taken(let chord): "\(chord) is already used by another app, so it cannot read the selection aloud."
+        case .taken(let chord): "\(chord) is already used by another app."
         case .failed(let chord, let status): "\(chord) could not be set up as a shortcut (error \(status))."
         }
     }
 }
 
-/// A global key chord through Carbon's hot keys (`RegisterEventHotKey`): macOS gives it to this app alone, whichever
-/// app is in front, and the front app never sees it. Unlike the hold-to-talk tap (`GlobalHotkeyMonitor`) it needs no
+/// A complete tap is a matching press and release. Repeat presses only arm one release.
+struct HotkeyTap {
+    private enum Phase { case idle, pressed, discardThroughRelease }
+    private var phase = Phase.idle
+
+    mutating func receive(isPressed: Bool) -> Bool {
+        if isPressed {
+            if phase == .idle { phase = .pressed }
+            return false
+        }
+        let completesTap = phase == .pressed
+        phase = .idle
+        return completesTap
+    }
+
+    mutating func interrupt() {
+        if phase == .pressed { phase = .discardThroughRelease }
+    }
+}
+
+/// A registered global key chord through Carbon (`RegisterEventHotKey`), whichever app is in front.
+/// Unlike the hold-to-talk tap (`GlobalHotkeyMonitor`) it needs no
 /// Accessibility or Input Monitoring permission.
 ///
 /// Invariants:
 /// 1. While registered (`isRunning`), the monitor is retained by its event handler's context, and `stop` releases it.
 /// 2. Each monitor answers only its own hot key ID; other hot keys' events go on to their handlers.
+/// 3. An exclusive tap acts on a matched release, at most once per physical press.
 @MainActor public final class ChordHotkey {
+    public enum Trigger: Sendable { case press, exclusiveTap }
+
     public struct Chord: Sendable, Equatable {
         public let keyCode: UInt32
         /// Carbon modifier flags (`cmdKey`, `optionKey`, …).
@@ -34,6 +57,10 @@ public enum ChordHotkeyError: Error, LocalizedError, Equatable, Sendable {
     /// ⌃⌥⌘R: read the selection aloud.
     nonisolated public static let readSelection = Chord(keyCode: UInt32(kVK_ANSI_R),
                                             modifiers: UInt32(controlKey | optionKey | cmdKey), title: "⌃⌥⌘R")
+    nonisolated public static let recordAudioR = Chord(keyCode: UInt32(kVK_ANSI_R),
+                                            modifiers: UInt32(controlKey | optionKey | shiftKey), title: "⌃⌥⇧R")
+    nonisolated public static let recordAudioM = Chord(keyCode: UInt32(kVK_ANSI_M),
+                                            modifiers: UInt32(controlKey | optionKey | shiftKey), title: "⌃⌥⇧M")
     /// "HLOS": the signature of this app's hot key IDs.
     private static let signature: OSType = 0x484C_4F53
     private static var lastID: UInt32 = 0
@@ -41,14 +68,17 @@ public enum ChordHotkeyError: Error, LocalizedError, Equatable, Sendable {
     public let chord: Chord
     private let id: UInt32
     private let onPress: @MainActor () -> Void
+    private let trigger: Trigger
+    private var tap = HotkeyTap()
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
     private var retainedContext: UnsafeMutableRawPointer?
 
     public var isRunning: Bool { hotKey != nil }
 
-    public init(_ chord: Chord, onPress: @escaping @MainActor () -> Void) {
+    public init(_ chord: Chord, trigger: Trigger = .press, onPress: @escaping @MainActor () -> Void) {
         self.chord = chord
+        self.trigger = trigger
         self.onPress = onPress
         Self.lastID += 1
         self.id = Self.lastID
@@ -57,7 +87,10 @@ public enum ChordHotkeyError: Error, LocalizedError, Equatable, Sendable {
     public func start() throws {
         guard hotKey == nil else { return }
         let context = Unmanaged.passRetained(self).toOpaque()  // invariant 1
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        var specs = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))]
+        if trigger == .exclusiveTap {
+            specs.append(EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased)))
+        }
         var installed: EventHandlerRef?
         let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, userData in
             guard let event, let userData else { return OSStatus(eventNotHandledErr) }
@@ -66,11 +99,12 @@ public enum ChordHotkeyError: Error, LocalizedError, Equatable, Sendable {
                                     nil, MemoryLayout<EventHotKeyID>.size, nil, &pressed) == noErr else {
                 return OSStatus(eventNotHandledErr)
             }
+            let isPressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
             // Carbon calls application event handlers on the main thread.
             return MainActor.assumeIsolated {
-                Unmanaged<ChordHotkey>.fromOpaque(userData).takeUnretainedValue().handle(pressed)
+                Unmanaged<ChordHotkey>.fromOpaque(userData).takeUnretainedValue().handle(pressed, isPressed: isPressed)
             }
-        }, 1, &spec, context, &installed)
+        }, specs.count, &specs, context, &installed)
         guard status == noErr, let installed else {
             Unmanaged<ChordHotkey>.fromOpaque(context).release()
             throw ChordHotkeyError.failed(chord.title, status)
@@ -78,7 +112,8 @@ public enum ChordHotkeyError: Error, LocalizedError, Equatable, Sendable {
         var registered: EventHotKeyRef?
         let registration = RegisterEventHotKey(chord.keyCode, chord.modifiers,
                                                EventHotKeyID(signature: Self.signature, id: id),
-                                               GetApplicationEventTarget(), 0, &registered)
+                                               GetApplicationEventTarget(),
+                                               trigger == .exclusiveTap ? UInt32(kEventHotKeyExclusive) : 0, &registered)
         guard registration == noErr, let registered else {
             RemoveEventHandler(installed)
             Unmanaged<ChordHotkey>.fromOpaque(context).release()
@@ -91,6 +126,7 @@ public enum ChordHotkeyError: Error, LocalizedError, Equatable, Sendable {
     }
 
     public func stop() {
+        tap = HotkeyTap()
         if let hotKey { UnregisterEventHotKey(hotKey) }
         if let handler { RemoveEventHandler(handler) }
         hotKey = nil
@@ -101,10 +137,12 @@ public enum ChordHotkeyError: Error, LocalizedError, Equatable, Sendable {
         }
     }
 
+    public func resetTap() { tap.interrupt() }
+
     /// Invariant 2: only this monitor's hot key.
-    private func handle(_ pressed: EventHotKeyID) -> OSStatus {
+    private func handle(_ pressed: EventHotKeyID, isPressed: Bool) -> OSStatus {
         guard pressed.signature == Self.signature, pressed.id == id else { return OSStatus(eventNotHandledErr) }
-        onPress()
+        if trigger == .press ? isPressed : tap.receive(isPressed: isPressed) { onPress() }
         return noErr
     }
 }

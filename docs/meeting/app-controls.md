@@ -229,6 +229,13 @@ The Meetings page's Start Meeting… and Record Audio… buttons invoke the same
 and are off while a recording starts, records, or saves. On a successful meeting start, the main window
 opens the new meeting's live transcript directly, without waiting for its list row.
 
+The optional global **Audio recording shortcut** (docs/design.md "Audio recordings") is an
+exclusive Carbon chord. A completed tap toggles the app's audio-only capture without focus
+changes. The app remembers the session ID before launching it, and only stops a matching
+capture. A tap while that recording is still starting cancels the start. While stopping or
+preparing the M4A, taps do not start another recording. A chord held over sleep or a session
+change is ignored through its release.
+
 The idle menu offers Name Speakers when available, Start Meeting Recording…, Record Audio…, the dictation items,
 and Meetings… above
 `Setup…`. While finishing: `Saving Council meeting — labelling speakers 42%` (from

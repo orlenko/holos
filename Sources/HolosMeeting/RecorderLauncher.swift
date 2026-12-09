@@ -75,6 +75,7 @@ import Synchronization
         if let vocabularyFile { arguments += ["--vocabulary-file", vocabularyFile.path] }
         if let screen = settings.screen { arguments += ["--screen", screen.rawValue] }
         if settings.audioOnly { arguments += ["--record-only", "--export-audio"] }
+        if !settings.allowMicrophonePrompt { arguments.append("--no-microphone-prompt") }
         arguments += ["--no-live-text", "--directory", root.path]
         return arguments
     }

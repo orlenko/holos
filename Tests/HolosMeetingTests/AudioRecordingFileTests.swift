@@ -18,6 +18,7 @@ struct AudioRecordingFileTests {
         let stop = ManualStopSource()
         var options = RecordingOptions.testing(root: root.url, source: .microphoneAndSystem, recordOnly: true)
         options.exportAudio = true
+        options.allowMicrophonePrompt = false
         let id = UUID().uuidString
         options.sessionID = id
         let file = SessionPaths.audioRecording(SessionPaths.folder(for: id, in: root.url))
@@ -38,6 +39,7 @@ struct AudioRecordingFileTests {
         stop.requestStop()
         let outcome = try await run.value
         #expect(outcome.archiveStatus == ArchiveStatus.audioOnly)
+        #expect(capture.requests.first?.allowMicrophonePrompt == false)
         #expect(outcome.transcriptID == nil)
         #expect(!SessionDeepTranscribeCommand.canTranscribeAutomatically(session: outcome.directory))
         let manifest = try SessionArchive.readManifest(at: outcome.directory)
@@ -63,15 +65,19 @@ struct AudioRecordingFileTests {
         defer { root.remove() }
         var settings = MeetingStartSettings(name: "Recording", source: .microphone, microphone: .systemDefault)
         settings.audioOnly = true
+        settings.allowMicrophonePrompt = false
         let arguments = ChildProcessLauncher.arguments(settings, sessionID: "fixture", root: root.url, vocabularyFile: nil)
         #expect(arguments.contains("--record-only"))
         #expect(arguments.contains("--export-audio"))
+        #expect(arguments.contains("--no-microphone-prompt"))
         let options = await RecordingOptions(settings: settings, sessionID: "fixture", root: root.url, vocabulary: []) {
             Issue.record("Audio-only needs no default speech-recognition locale.")
             return "en-CA"
         }
         #expect(options.recordOnly && options.exportAudio)
+        #expect(!options.allowMicrophonePrompt)
         let saved = try HolosJSON.decoder().decode(MeetingStartSettings.self, from: HolosJSON.encoder().encode(settings))
         #expect(!saved.audioOnly, "This action does not change the next regular meeting.")
+        #expect(saved.allowMicrophonePrompt, "A manual meeting retains its normal permission behavior.")
     }
 }
