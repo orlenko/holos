@@ -100,6 +100,7 @@ final class TurnListView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private(set) var suggestedPeople: [String] = []
     private(set) var editable = true
     private var text: (ProjectedTurn) -> String = { _ in "" }
+    private var search = ReviewSearch("")
     private(set) var words: (ProjectedTurn) -> [ReviewWord] = { _ in [] }
     /// Edit mode (the window's Edit Words, ⌘E): word clicks edit words instead of playing from them.
     var editingWords = false {
@@ -201,7 +202,7 @@ final class TurnListView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     /// took in turns that were not selected) and reloading only what changed when the rows are the same paragraphs.
     func update(paragraphs newParagraphs: [ReviewParagraph], speakers newSpeakers: [ProjectedSpeaker],
                 people newPeople: [SpeakerProfile], suggestedPeople newSuggestedPeople: [String] = [],
-                editable newEditable: Bool,
+                editable newEditable: Bool, search newSearch: ReviewSearch = ReviewSearch(""),
                 hints newHints: [String: MeetingTurnHint] = [:], text: @escaping (ProjectedTurn) -> String,
                 words: @escaping (ProjectedTurn) -> [ReviewWord], resolve: (String) -> String,
                 wordMoves newWordMoves: [ReviewWordMove] = []) {
@@ -216,6 +217,8 @@ final class TurnListView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let oldParagraphs = paragraphs
         let oldLabels = labels
         let oldHints = hints
+        let searchChanged = search != newSearch
+        search = newSearch
         hints = newHints
         let menusChanged = newSpeakers != speakers || newPeople.map(\.id) != people.map(\.id)
             || newPeople.map(\.displayName) != people.map(\.displayName) || newEditable != editable
@@ -248,7 +251,8 @@ final class TurnListView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         for (index, paragraph) in newParagraphs.enumerated() {
             let old = oldParagraphs[index]
             let textChanged = oldTexts[paragraph.id] != shownTexts[paragraph.id]
-            if old != paragraph || textChanged || oldLabels[paragraph.speakerID ?? ""] != labels[paragraph.speakerID ?? ""]
+            if searchChanged || old != paragraph || textChanged
+                || oldLabels[paragraph.speakerID ?? ""] != labels[paragraph.speakerID ?? ""]
                 || Self.hint(of: old, in: oldHints) != Self.hint(of: paragraph, in: hints) {
                 changed.insert(index)
             }
@@ -308,8 +312,12 @@ final class TurnListView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     /// The text a paragraph shows: its turns' texts joined with spaces.
+    private func turnTexts(of paragraph: ReviewParagraph) -> [String] {
+        paragraph.turns.map(text).filter { !$0.isEmpty }
+    }
+
     private func text(of paragraph: ReviewParagraph) -> String {
-        paragraph.turns.map(text).filter { !$0.isEmpty }.joined(separator: " ")
+        turnTexts(of: paragraph).joined(separator: " ")
     }
 
     // MARK: - Table
@@ -378,10 +386,11 @@ final class TurnListView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         cell.bodyText.editingWords = editingWords
         let paragraph = paragraphs[row]
         let hint = Self.hint(of: paragraph, in: hints)
-        cell.configure(paragraph: paragraph, text: text(of: paragraph), words: paragraph.turns.flatMap(words),
+        let parts = turnTexts(of: paragraph)
+        cell.configure(paragraph: paragraph, text: parts.joined(separator: " "), words: paragraph.turns.flatMap(words),
                        menu: (hint.map { AssignMenu.suggestion($0, in: paragraph) } ?? [])
                            + AssignMenu.items(speakers: speakers, people: people, suggested: suggestedPeople),
-                       editable: editable, hint: hint)
+                       editable: editable, hint: hint, matches: search.ranges(in: parts))
         let playing = paragraph.id == playingParagraphID
         cell.setPlaying(playing, word: playing ? playingWord : nil)
         return cell

@@ -181,10 +181,12 @@ final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate,
 
         sidebar.onSelect = { [weak self] section in
             // The Settings row shows Settings from the top; ⌘, and the menus show it where it was left.
-            if section == .settings {
-                self?.showSettings(chapter: nil)
-            } else {
-                self?.show(section, focus: false)
+            switch section {
+            case .settings: self?.showSettings(chapter: nil)
+            case .meetings:
+                self?.select(.meetings)
+                (self?.sectionContent(.meetings) as? MeetingsPane)?.showList()
+            default: self?.show(section, focus: false)
             }
         }
         sidebar.onSelectChapter = { [weak self] chapter in self?.showSettings(chapter: chapter) }
@@ -470,6 +472,9 @@ final class SectionContainerViewController: NSViewController {
 
 /// The source list: "Dictation" (History, Corrections), "Meetings" (Meetings, People), "Listen" (Reading), then
 /// Settings with its chapters under it, and the dictation status card at the bottom.
+///
+/// Invariants:
+/// 1. Programmatic selections only mark a row. Each click requests navigation at most once.
 @MainActor
 final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     private enum Row {
@@ -649,14 +654,14 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     /// The selection changed during the click whose action comes next.
     private var selectionChangedByClick = false
 
-    /// The table's action, on every click: a click on the row already selected goes there again, so Settings and
-    /// a chapter scroll back to their top (the selection does not change, so `tableViewSelectionDidChange` is not
-    /// called).
-    @objc private func rowClicked() {
+    @objc private func rowClicked() { activateSelectedRow(table.clickedRow) }
+
+    /// Clicking an already selected destination returns to its list or the top of its settings.
+    func activateSelectedRow(_ row: Int) {
         defer { selectionChangedByClick = false }
-        guard !selectionChangedByClick, table.clickedRow >= 0, table.clickedRow == table.selectedRow else { return }
-        switch rows[table.clickedRow] {
-        case .section(.settings), .chapter: choose(table.clickedRow)
+        guard !selectionChangedByClick, rows.indices.contains(row), row == table.selectedRow else { return }
+        switch rows[row] {
+        case .section(.meetings), .section(.settings), .chapter: choose(row)
         case .section, .group, .spacer: break
         }
     }

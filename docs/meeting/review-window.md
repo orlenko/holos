@@ -138,7 +138,9 @@ public enum SessionAudioComposition {
   following it, word-fix underlines, tooltips and Revert, VoiceOver's per-word actions.
   Assigning a row (its pop-up, Assign to…, 1–9, New Speaker…) gives every turn of the
   selected rows in one change, so one Undo restores them. Search shows the rows with a
-  matching turn, whole. The row and toolbar menus show **Often here together** when a confirmed person other
+  matching turn, whole. Every occurrence of the search text within a turn is highlighted
+  in yellow, ignoring case and accents. Selection and playback keep matches visible.
+  Clearing the search removes the highlights. The row and toolbar menus show **Often here together** when a confirmed person other
   than you shares at least two other saved meetings with a person who is not already shown in this meeting.
   This uses distinct meeting IDs from saved voice samples while Remember voices and the person's suggestions
   are on. It gives up to five

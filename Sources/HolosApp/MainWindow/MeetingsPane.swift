@@ -301,7 +301,7 @@ final class MeetingsPane: NSViewController, NSTableViewDataSource, NSTableViewDe
         }) else { return }
         let controller = LiveMeetingViewController(
             sessionID: sessionID, directory: directory,
-            onBack: { [weak self] in self?.live?.contentState.closeMainWindow = false; self?.showList() },
+            onBack: { [weak self] in self?.showList() },
             onOpenFinished: { [weak self] in self?.showLive(sessionID: sessionID, directory: directory) },
             onLearnText: learnLiveText,
             onRecordingCommand: { [weak self] command in self?.onRecordingCommand?(command, sessionID) })
@@ -334,9 +334,9 @@ final class MeetingsPane: NSViewController, NSTableViewDataSource, NSTableViewDe
         return true
     }
 
-    /// Back to the list, with the meeting the live transcript showed selected.
     func showList() {
         guard let shown = live else { return }
+        shown.contentState.closeMainWindow = false
         shown.contentState.afterClose = nil
         if let review = shown.embeddedReview, !review.isClosing {
             if review.windowShouldClose(review.window) { review.startClosing() }

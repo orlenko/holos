@@ -626,11 +626,9 @@ import os
 
     /// Turns whose text contains `query`, ignoring case (and diacritics), in time order. Every turn for an empty query.
     public func turns(matching query: String) -> [ProjectedTurn] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return projection.turns }
-        return projection.turns.filter {
-            text(of: $0).range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-        }
+        let search = ReviewSearch(query)
+        guard !search.isEmpty else { return projection.turns }
+        return projection.turns.filter { search.matches(text(of: $0)) }
     }
 
     /// The next uncertain turn after `turnID` in time order, wrapping around to the first; the first uncertain turn

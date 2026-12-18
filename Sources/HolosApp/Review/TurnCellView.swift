@@ -76,7 +76,7 @@ final class TurnCellView: NSTableCellView {
     }
 
     func configure(paragraph: ReviewParagraph, text: String, words: [ReviewWord], menu items: [NSMenuItem],
-                   editable: Bool, hint: MeetingTurnHint? = nil) {
+                   editable: Bool, hint: MeetingTurnHint? = nil, matches: [NSRange] = []) {
         timeButton.title = TimeFormat.clock(paragraph.start)
         // The menu is replaced only when its items changed, so an update never swaps a menu that is open.
         let signature = items.map { item in
@@ -107,7 +107,7 @@ final class TurnCellView: NSTableCellView {
                     hint.map { AssignMenu.suggestionHelp($0, in: paragraph) }].compactMap { $0 }
         speakerPopUp.toolTip = help.isEmpty ? nil : help.joined(separator: " ")
         speakerPopUp.setAccessibilityHelp(speakerPopUp.toolTip)
-        bodyText.show(text: text, words: words, color: textColor)
+        bodyText.show(text: text, words: words, color: textColor, matches: matches)
         needsLayout = true
     }
 
