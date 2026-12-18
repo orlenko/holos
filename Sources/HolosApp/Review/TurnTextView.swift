@@ -6,6 +6,10 @@ import HolosSpeakers
 /// A turn's text: wrapping, neither editable nor selectable, with each word's start time for playing from it. Clicks
 /// go through to the table (`TurnTableView.mouseDown`), the pointer is a pointing hand over the text, and the word
 /// playing is tinted. Laid out with TextKit 1 exactly as `height(of:width:)` measures it.
+///
+/// Invariants:
+/// 1. Every range refers to the current displayed text in UTF-16 offsets.
+/// 2. Selection and playback preserve the contrast of search matches and the word-fix metadata.
 @MainActor
 final class TurnTextView: NSTextView {
     private var wordRanges: [NSRange?] = []
@@ -100,7 +104,7 @@ final class TurnTextView: NSTextView {
 
     override var acceptsFirstResponder: Bool { false }
 
-    func show(text: String, words: [ReviewWord], color: NSColor) {
+    func show(text: String, words: [ReviewWord], color: NSColor, matches: [NSRange] = []) {
         setPlayingWord(nil)
         textColorShown = color
         textStorage?.setAttributedString(NSAttributedString(string: text, attributes: [
@@ -114,6 +118,10 @@ final class TurnTextView: NSTextView {
         wordRevertible = words.map(\.revertible)
         // Words the meeting's word fixes changed: a dotted underline, and what was heard there in the tooltip.
         if let storage = textStorage {
+            for match in matches {
+                storage.addAttributes([.backgroundColor: NSColor.systemYellow, .foregroundColor: NSColor.black],
+                                      range: match)
+            }
             for (index, fix) in wordFixes.enumerated() {
                 guard let fix, index < wordRanges.count, let range = wordRanges[index],
                       NSMaxRange(range) <= storage.length else { continue }
@@ -221,7 +229,10 @@ final class TurnTextView: NSTextView {
             return
         }
         textColorShown = color
-        storage.addAttribute(.foregroundColor, value: color, range: NSRange(location: 0, length: storage.length))
+        let all = NSRange(location: 0, length: storage.length)
+        storage.enumerateAttribute(.backgroundColor, in: all) { background, range, _ in
+            if background == nil { storage.addAttribute(.foregroundColor, value: color, range: range) }
+        }
     }
 
     /// Tints word `index` (nil: none) while it plays.
@@ -233,10 +244,12 @@ final class TurnTextView: NSTextView {
         playingWord = index
         guard let index, index < wordRanges.count, let range = wordRanges[index],
               NSMaxRange(range) <= storage.length else { return }
-        layout.addTemporaryAttributes([
-            .backgroundColor: NSColor.controlAccentColor.withAlphaComponent(0.25),
-            .underlineStyle: NSUnderlineStyle.single.rawValue,
-        ], forCharacterRange: range)
+        layout.addTemporaryAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, forCharacterRange: range)
+        storage.enumerateAttribute(.backgroundColor, in: range) { background, part, _ in
+            guard background == nil else { return }
+            layout.addTemporaryAttribute(.backgroundColor, value: NSColor.controlAccentColor.withAlphaComponent(0.25),
+                                         forCharacterRange: part)
+        }
     }
 
     /// The word being spoken at `time` in this text (nil before its first word).

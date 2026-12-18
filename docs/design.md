@@ -515,7 +515,9 @@ phases; `MeetingOpenPolicy.ordered`, `LiveMeetingPhase`). A meeting recorded by 
 the Open button) opens the meeting inside the main window. Recording, processing, and saved
 meetings share that entry point and the same Back to Meetings button. A meeting with usable
 speaker labels shows the editable review there; other meetings show their transcript and
-processing status.
+processing status. Choosing Meetings in the sidebar, including when it is already selected,
+returns to the list through the same Back action. Pending transcript edits save first and
+the meeting stays selected. A live recording continues.
 
 Starting a meeting from the app opens its live transcript in the main window as soon as
 the recorder starts, even before the meeting appears in the list.

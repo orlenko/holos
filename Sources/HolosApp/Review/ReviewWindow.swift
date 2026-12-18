@@ -454,7 +454,7 @@ final class ReviewWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate, NSM
         turnList.wordsEpoch = review.wordsEpoch
         turnList.runID = runID
         turnList.update(paragraphs: paragraphs, speakers: projection.speakers, people: people,
-                        suggestedPeople: suggestedPeople, editable: review.isEditable,
+                        suggestedPeople: suggestedPeople, editable: review.isEditable, search: ReviewSearch(query),
                         hints: review.profiles == nil ? [:] : review.voiceMatches.turnHints,
                         text: { [review] turn in review.text(of: turn) },
                         words: { [review] turn in review.words(of: turn) },

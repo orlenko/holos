@@ -8,8 +8,9 @@ import Testing
 
 @MainActor
 struct ReviewWindowEmbeddingTests {
-    @Test(.timeLimit(.minutes(1)), arguments: [NSSize(width: 601, height: 560), NSSize(width: 1280, height: 800)])
-    func theReviewStaysInsideTheMeetingAndBackSavesAndReturnsToTheList(size: NSSize) async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [NSSize(width: 601, height: 560), NSSize(width: 1280, height: 800)],
+          [false, true])
+    func theReviewStaysInsideTheMeetingAndBackSavesAndReturnsToTheList(size: NSSize, viaSidebar: Bool) async throws {
         let temp = try TemporaryDirectory("inline-review")
         defer { temp.remove() }
         let (review, session) = try await ReviewWindowJoinTests().open(
@@ -38,13 +39,35 @@ struct ReviewWindowEmbeddingTests {
         review.setEditMode(true)
         review.turnList.table.handleWordClick(row: 0, word: 0, through: 0, extend: false)
         review.turnList.editField.stringValue = "Edited"
-        pane.showList()
+        if viaSidebar {
+            let controller = try #require(host.delegate as? MainWindowController)
+            let sidebar = controller.sidebar
+            let table = try #require(MainWindowNarrowTests.allViews(sidebar.view).compactMap { $0 as? NSTableView }.first)
+            sidebar.activateSelectedRow(table.selectedRow)
+        } else {
+            pane.showList()
+        }
         #expect(pane.activeMeetingID == id, "Back waits while the typed correction saves.")
         #expect(await eventually { pane.selectedSessionIDs == [id] })
         await review.closeAndWait()
         #expect(pane.activeMeetingID == nil)
         #expect(pane.selectedSessionIDs == [id])
         #expect(review.review.words(of: "T1").first?.shown == "Edited")
+    }
+
+    @Test func choosingMeetingsFromAnotherSectionReturnsToTheListButShowingTheSectionKeepsTheTranscript() throws {
+        let temp = try TemporaryDirectory("sidebar-meetings")
+        defer { temp.remove() }
+        let (host, pane) = try LiveMeetingViewTests.meetings(size: .init(width: 1000, height: 700), root: temp.url)
+        let controller = try #require(host.delegate as? MainWindowController)
+        pane.showLive(sessionID: "fixture", directory: temp.url)
+        controller.select(.meetings)
+        #expect(pane.activeMeetingID == "fixture")
+        controller.select(.history)
+        controller.sidebar.onSelect?(.meetings)
+        #expect(controller.current == .meetings)
+        #expect(pane.activeMeetingID == nil)
+        #expect(pane.searchField != nil)
     }
 
     @Test(.timeLimit(.minutes(1)))
