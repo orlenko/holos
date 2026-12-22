@@ -197,7 +197,9 @@ else
     git push --quiet origin "$branch"
     git switch --quiet main
     body="The version commit for Voice is Local $version: the three version lines, nothing else. Once it is merged,
-\`scripts/release.sh $version\` on the release Mac tags it and builds the release."
+\`scripts/release.sh $version\` on the release Mac tags it and builds the release.
+
+Tier: Release; triggers: none"
     gh pr create --base main --head "$branch" --title "Set the version to $version" --body "$body" \
         || fail "Opening the pull request failed; $branch is pushed, so open it by hand."
     printf '\nMerge the pull request, then run scripts/release.sh %s to tag and build %s.\n' "$version" "$version"

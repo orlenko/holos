@@ -116,7 +116,8 @@ BUILD
     git -C "$clone" commit --quiet -m "Before"
     git -C "$clone" remote add origin "$STATE/origin.git"
     git -C "$clone" switch --quiet -c "release/v$new"
-    sed -i '' "s|<string>$old</string>|<string>$new</string>|" "$clone/$plist"
+    sed -i '' "s|<string>$old</string>|<string>$new</string>|" "$clone/$plist" "$clone/Resources/CLI-Info.plist"
+    sed -i '' "s|version: \"$old\"|version: \"$new\"|" "$clone/Sources/HolosCLI/Holos.swift"
     git -C "$clone" commit --quiet -am "Set the version to $new"
     version_commit=$(git -C "$clone" rev-parse HEAD)
     git -C "$clone" switch --quiet main
@@ -167,6 +168,15 @@ cask_refused() {
 }
 
 # --- Cases ------------------------------------------------------------------------------------------------------
+name="the version pull request"
+prepare version
+status=0
+(cd "$clone" && PATH="$bin:$PATH" SITE_PUBLISHER="$STATE/publisher" scripts/release.sh patch) >"$STATE/out" 2>&1 || status=$?
+[ "$status" -eq 0 ] || bad "exit $status"
+called "gh pr create .*--title Set the version to 99.0.1 " || bad "no version pull request was opened"
+# The review-record check reads this line, and the pull request cannot merge without it.
+[ "$(tail -1 "$STATE/calls")" = "Tier: Release; triggers: none" ] || bad "its description does not end with the Tier line"
+
 name="green checks"
 prepare green
 runs build-test queued null audit in_progress null >"$STATE/tap.json"
