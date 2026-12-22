@@ -1,0 +1,64 @@
+# Runs on every pull request and every push to main. scripts/release.sh tags a version commit only when both jobs
+# here succeeded on it, so renaming a job means changing `required_checks` there (scripts/test-release.sh checks).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces its run. A run on main is never cancelled: a release may need its result.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: File sizes
+        run: scripts/check-size.sh
+      - name: Doc citations
+        run: |
+          scripts/check-doc-citations.py --self-test
+          scripts/check-doc-citations.py
+      - name: Shell scripts parse
+        run: for script in scripts/*.sh; do sh -n "$script"; done
+      - name: Shellcheck
+        run: |
+          command -v shellcheck >/dev/null || brew install --quiet shellcheck
+          shellcheck -S warning scripts/*.sh
+      - name: Release script
+        run: scripts/test-release.sh
+
+  # The app needs macOS 27 and its SDK, which only this image has.
+  tests:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+      - name: Full test suite
+        run: ./scripts/test.sh --no-parallel --summary
+      - name: Keep the full log of a failed run
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          cp "${TMPDIR:-/tmp}"/holos-test-log.* "$RUNNER_TEMP/logs/" || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-log
+          path: ${{ runner.temp }}/logs
+          if-no-files-found: ignore
+          retention-days: 7
