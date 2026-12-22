@@ -24,9 +24,9 @@ final class AppUpdates: NSObject, SPUUpdaterDelegate {
     let available: Bool
     private let defaults: UserDefaults
     private var controller: SPUStandardUpdaterController?
-    /// Whether a meeting is being recorded, saved or labelled.
+    /// Whether a meeting is being recorded, saved or labelled, or a recorder may still run.
     var meetingRuns: () -> Bool = { false }
-    /// Tells the user that the update they chose to install waits for the meeting.
+    /// Tells the user, without blocking, that the update they chose to install waits for the meeting.
     var onPostponed: () -> Void = {}
 
     init(bundle: Bundle = .main, defaults: UserDefaults = .standard) {
@@ -111,13 +111,13 @@ extension HolosAppDelegate {
     /// modal.
     func startUpdates() {
         updates.meetingRuns = { [weak self] in
-            guard let self else { return false }
-            return self.meetingRecordingAtLaunch || self.meeting.controller?.sessionsInUse.isEmpty == false
+            guard let self, let controller = self.meeting.controller else { return false }
+            return self.meetingIsBusy(controller.state) || !controller.sessionsInUse.isEmpty
         }
         updates.onPostponed = { [weak self] in
-            self?.showMeetingAlert("The update waits for the meeting.", """
-                A meeting is being recorded, saved or labelled. Voice is Local installs the update and relaunches by \
-                itself as soon as that is done.
+            // Not an alert: one left open would hold up the wait and the relaunch.
+            self?.readAloud.notify("The update waits for the meeting", """
+                Voice is Local installs it and relaunches once nothing is being recorded, saved or labelled.
                 """)
         }
         guard updates.launch() else { return }
