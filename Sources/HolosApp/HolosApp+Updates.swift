@@ -16,12 +16,18 @@ import Sparkle
 /// 3. The answer has one home, Sparkle's key in `defaults`: written directly before Sparkle starts and through
 ///    `automaticallyChecksForUpdates` after, so Sparkle reschedules its checks.
 /// 4. Sparkle never shows its own permission prompt (`updaterShouldPromptForPermissionToCheck`).
+/// 5. Sparkle never relaunches the app, which replaces its files, while `meetingRuns`: recorders and their speaker
+///    labelling run from the app's bundle and go on after it quits.
 @MainActor
 final class AppUpdates: NSObject, SPUUpdaterDelegate {
     /// Whether this build can update itself: a release build with a feed and a key.
     let available: Bool
     private let defaults: UserDefaults
     private var controller: SPUStandardUpdaterController?
+    /// Whether a meeting is being recorded, saved or labelled.
+    var meetingRuns: () -> Bool = { false }
+    /// Tells the user that the update they chose to install waits for the meeting.
+    var onPostponed: () -> Void = {}
 
     init(bundle: Bundle = .main, defaults: UserDefaults = .standard) {
         available = bundle.object(forInfoDictionaryKey: "SUFeedURL") is String
@@ -80,6 +86,23 @@ final class AppUpdates: NSObject, SPUUpdaterDelegate {
 
     /// The app asks its own question (`askAboutUpdateChecks`), worded for what it fetches; never Sparkle's.
     func updaterShouldPromptForPermissionToCheck(forUpdates updater: SPUUpdater) -> Bool { false }
+
+    /// After Install and Relaunch, before Sparkle asks the app to quit. Sparkle asks once per update.
+    func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
+                 untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
+        postponesRelaunch(installHandler)
+    }
+
+    /// Whether the relaunch waits (invariant 5); `install` then runs once no meeting does.
+    func postponesRelaunch(checkingEvery interval: Duration = .seconds(2), _ install: @escaping () -> Void) -> Bool {
+        guard meetingRuns() else { return false }
+        Task {
+            onPostponed()
+            while meetingRuns() { try? await Task.sleep(for: interval) }
+            install()
+        }
+        return true
+    }
 }
 
 extension HolosAppDelegate {
@@ -87,6 +110,16 @@ extension HolosAppDelegate {
     /// Assistant is open, a dictation runs, or a meeting records, the question waits for a later launch: its alert is
     /// modal.
     func startUpdates() {
+        updates.meetingRuns = { [weak self] in
+            guard let self else { return false }
+            return self.meetingRecordingAtLaunch || self.meeting.controller?.sessionsInUse.isEmpty == false
+        }
+        updates.onPostponed = { [weak self] in
+            self?.showMeetingAlert("The update waits for the meeting.", """
+                A meeting is being recorded, saved or labelled. Voice is Local installs the update and relaunches by \
+                itself as soon as that is done.
+                """)
+        }
         guard updates.launch() else { return }
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(2))

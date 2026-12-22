@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import HolosAppModel
 import HolosTestSupport
+import Sparkle
 import Testing
 @testable import HolosApp
 
@@ -65,5 +66,31 @@ struct AppUpdatesTests {
         let third = AppUpdates(bundle: bundle, defaults: defaults)
         #expect(!third.launch())
         #expect(!third.started)
+    }
+
+    @Test func sparkleAsksBeforeItRelaunches() {
+        let question = #selector(SPUUpdaterDelegate.updater(_:shouldPostponeRelaunchForUpdate:untilInvokingBlock:))
+        #expect(AppUpdates().responds(to: question))
+    }
+
+    @Test func theRelaunchWaitsForARunningMeeting() async throws {
+        let updates = AppUpdates()
+        var running = true, said = 0, installs = 0
+        updates.meetingRuns = { running }
+        updates.onPostponed = { said += 1 }
+        #expect(updates.postponesRelaunch(checkingEvery: .milliseconds(5)) { installs += 1 })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(said == 1 && installs == 0)
+        running = false
+        for _ in 0..<400 where installs == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(said == 1 && installs == 1)
+    }
+
+    @Test func withoutAMeetingTheRelaunchGoesAhead() async throws {
+        let updates = AppUpdates()
+        updates.onPostponed = { Issue.record("Nothing waits.") }
+        #expect(!updates.postponesRelaunch(checkingEvery: .milliseconds(5)) { Issue.record("Sparkle goes on itself.") })
+        try await Task.sleep(for: .milliseconds(50))
     }
 }
