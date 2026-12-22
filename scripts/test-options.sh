@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Sourced by scripts/test.sh and scripts/test-target.sh, after the scripts have taken their own leading
 # arguments. It handles two options of its own and passes every other argument through unchanged:
 #
