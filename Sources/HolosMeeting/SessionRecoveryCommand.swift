@@ -198,15 +198,36 @@ public enum SessionRecoveryCommand {
             + "(\(clock(recovery.manifest?.savedSeconds ?? 0)))."]
         var rebuild: RebuildReport?
         var record: PostProcessingRecord?
+        let isAudioRecording = recovery.manifest.map {
+            AudioRecordingFile.isAudioRecording(session: session, manifest: $0)
+        } ?? false
         let rebuildsTranscript: Bool
+        // A Record Audio recording nobody asked to transcribe is finished as its recorder would have finished it.
+        let finishesRecording: Bool
         do {
             rebuildsTranscript = try request.recordingLocale != nil || request.force
                 || rebuilds(status: status, stoppedCapturing: stoppedCapturing, events: recovery.events,
                             session: session)
+            finishesRecording = try rebuildsTranscript && isAudioRecording && request.recordingLocale == nil
+                && !request.force && !TranscriptRebuilder.startedAudioRecordingTranscript(recovery.events)
+                && SessionFiles.readableCurrentTranscriptID(session: session) == nil
         } catch {
             throw afterRecovery("its transcript cannot be read", error)
         }
-        if rebuildsTranscript {
+        let postProcess = request.postProcess && !finishesRecording
+        if finishesRecording {
+            if chunks == 0 {
+                // Its status stays as it is: there is no recording to finish.
+                parts.append("No audio was saved, so there is no recording to keep. You can delete it.")
+            } else {
+                do {
+                    try await SessionArchive.openForMaintenance(at: session, lease: lease)
+                        .finish(status: ArchiveStatus.audioOnly)
+                } catch {
+                    throw afterRecovery("it could not be saved as an audio recording", error)
+                }
+            }
+        } else if rebuildsTranscript {
             progress("Rebuilding the transcript…")
             do {
                 rebuild = try await TranscriptRebuilder.rebuild(
@@ -220,6 +241,8 @@ public enum SessionRecoveryCommand {
                 throw afterRecovery("the transcript could not be rebuilt", error)
             }
             step(.rebuilt)
+        } else if isAudioRecording, status == ArchiveStatus.audioOnly {
+            // Finished already; only its file can be missing.
         } else if stoppedCapturing {
             parts.append("Nothing to rebuild: the recorder was interrupted after it stopped capturing and keeps the "
                 + "transcript saved when it stopped. Use --force to rebuild its transcript from the saved phrases "
@@ -230,6 +253,18 @@ public enum SessionRecoveryCommand {
         } else {
             parts.append("Nothing to rebuild: the meeting is \(status.isEmpty ? "unknown" : status). "
                 + "Use --force to rebuild its transcript anyway.")
+        }
+        if isAudioRecording, chunks > 0, !AudioRecordingFile.exists(session: session),
+           (try? SessionFiles.audioDeleted(session: session, sessionID: recovery.manifest?.id)) == false {
+            progress("Preparing the audio file…")
+            do {
+                try await AudioRecordingFile.export(session: session)
+                parts.append("Made its audio file.")
+            } catch let error where !(error is CancellationError) {
+                parts.append("Its audio is saved, but the audio file could not be made. Choose Create Audio File to try again.")
+                warnings.append("The audio file could not be made: \(error.localizedDescription)")
+                exitCode = 3
+            }
         }
         if let rebuild {
             parts.append(rebuildSentence(rebuild))
@@ -247,7 +282,7 @@ public enum SessionRecoveryCommand {
                 throw afterRecovery("its transcript cannot be read", error)
             }
         }
-        if request.postProcess, let transcriptID = rebuild?.transcriptID ?? kept {
+        if postProcess, let transcriptID = rebuild?.transcriptID ?? kept {
             let unchanged = rebuild?.reused ?? true
             // Read after a new rebuild too: a postprocess.json or speaker head written by a newer Holos is refused
             // (thrown, `unavailable`), never treated as absent and replaced by post-processing.
@@ -307,7 +342,7 @@ public enum SessionRecoveryCommand {
         }
         // A call's acoustic echo analysis that is still missing (§5.11, worked out from the files: a pass that failed,
         // or a meeting from before it existed) is made once per Recover, unless post-processing just tried it.
-        if request.postProcess, record?.stages.contains(where: { $0.stage == .echo }) != true,
+        if postProcess, record?.stages.contains(where: { $0.stage == .echo }) != true,
            EchoAnalysisStage.needed(session: session), let manifest = try? SessionArchive.readManifest(at: session) {
             do {
                 let stored = try EchoAnalysisStage.analyzeSession(session: session, manifest: manifest,
@@ -321,7 +356,7 @@ public enum SessionRecoveryCommand {
         }
         // Transcript files written with another echo mask than the labels show now (one just saved, or one saved by a
         // pass whose rewrite failed) are written again: worked out from the files, whatever ran this time.
-        if request.postProcess, !SessionExports.echoMaskIsCurrent(session: session) {
+        if postProcess, !SessionExports.echoMaskIsCurrent(session: session) {
             do {
                 try SessionExports.regenerate(session: session, people: profiles)
             } catch let error where !(error is CancellationError) {
@@ -332,7 +367,7 @@ public enum SessionRecoveryCommand {
         // The voice samples from this meeting, brought in step as after an edit. Worked out from the files: a sample
         // whose inputs (the turns the labels show, with the echo mask saved by this pass or an earlier one) changed
         // is recomputed or removed, and one up to date is left alone, so this costs little when nothing changed.
-        if request.postProcess, let profiles, let makeExtractor = voiceSamples.extractor {
+        if postProcess, let profiles, let makeExtractor = voiceSamples.extractor {
             do {
                 try await VoiceProfileService.refreshSamplesIfLearned(session: session, makeExtractor: makeExtractor,
                                                                       store: profiles)

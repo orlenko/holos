@@ -456,7 +456,8 @@ final class Recorder {
                                othersInRoom: options.othersInRoom, applicationBundleID: options.applicationBundleID,
                                expectedSpeakers: options.expectedSpeakers,
                                languages: options.languages.count > 1 ? options.languages : nil,
-                               nameSource: options.nameSource)
+                               nameSource: options.nameSource,
+                               audioRecording: options.recordOnly ? options.exportAudio : nil)
         try AtomicFile.create(try HolosJSON.encoder().encode(info), at: SessionPaths.meetingInfo(directory))
         if !options.vocabulary.isEmpty {
             try AtomicFile.create(try HolosJSON.encoder().encode(MeetingVocabulary(strings: options.vocabulary)),

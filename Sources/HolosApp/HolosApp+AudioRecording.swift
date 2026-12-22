@@ -81,6 +81,24 @@ extension HolosAppDelegate {
         pane.showLive(sessionID: summary.id, directory: summary.directory)
     }
 
+    static func recordingFileTitle(name: String, code: Int32) -> String {
+        code == 0 ? "The audio file of “\(name)” is ready." : "Voice is Local could not make the audio file of “\(name)”."
+    }
+
+    /// What Recover does to an interrupted recording, for the question after launch and the one in Meetings.
+    static func recoveryExplanation(_ summary: SessionSummary) -> String {
+        summary.isAudioRecording
+            ? "Voice is Local indexes the saved audio and makes the audio file. Nothing is transcribed."
+            : "Voice is Local indexes the saved audio, rebuilds the transcript from what was transcribed while recording, transcribes the rest, and labels speakers. Saved audio is never changed."
+    }
+
+    /// Recover makes a recording's missing file; nothing is transcribed or labelled.
+    func createRecordingFile(_ summary: SessionSummary) {
+        startMeetingCommand(.createRecordingFile, summary,
+            arguments: ["session", "recover", summary.directory.path, "--no-postprocess", "--json"],
+            doing: "Preparing the audio file…")
+    }
+
     static func recordingTranscriptTitle(name: String, code: Int32) -> String {
         switch code {
         case 0: "Transcribed “\(name)”."
@@ -169,11 +187,5 @@ extension HolosAppDelegate {
             return "Saving \(name) — preparing the audio file…"
         }
         return "Saving \(name) — finishing the transcript…"
-    }
-}
-
-extension RecorderStatus {
-    var recordsWithoutTranscript: Bool {
-        !tracks.isEmpty && tracks.allSatisfy { $0.transcription == .off }
     }
 }

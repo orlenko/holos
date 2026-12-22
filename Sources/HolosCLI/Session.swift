@@ -66,10 +66,12 @@ struct Session: AsyncParsableCommand {
                 Saved audio is never rewritten, and a torn journal is backed up before it is repaired. The \
                 transcript is rebuilt from the phrases live transcription saved; only the audio they do not cover \
                 is transcribed again. A session that was not interrupted, or was interrupted after it stopped \
-                capturing and saved its transcript, keeps that transcript unless --force is given. Running recover \
+                capturing and saved its transcript, keeps that transcript unless --force is given. A recording made \
+                with --record-only --export-audio stays audio only and gets its audio file, also when an earlier \
+                export failed; --recording-locale transcribes it. Running recover \
                 again changes nothing. Exits 0 when done (also when speaker models are not \
                 installed), 3 when the transcript was rebuilt but speaker labelling failed or was skipped for \
-                another reason (it is printed), and 1 when recovery or the rebuild failed or some saved audio \
+                another reason (it is printed) or the audio file could not be made, and 1 when recovery or the rebuild failed or some saved audio \
                 could not be recovered.
                 """)
         @Argument(help: "Path to an inactive .holos folder, or a session ID.") var path: String

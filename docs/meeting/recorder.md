@@ -461,8 +461,8 @@ from the saved capture.
 has audio and no current transcript. It replays the original chunks in the explicitly chosen
 language through recovery and makes the transcript current. It saves that language in the manifest
 for exports and later rebuilds. The M4A and original chunks stay in place.
-The transcript rebuild event identifies the recording so automatic meeting audio cleanup keeps it
-even if there is no M4A file.
+Automatic meeting audio cleanup keeps the recording even if there is no M4A file: meeting.json's
+`audioRecording` identifies it, and so does the transcript rebuild event.
 
 After `finish(reason)` the loop exits and `RecordingWorkflow.run` does, in order:
 
@@ -1182,7 +1182,11 @@ holos session delete <path> [--audio-only] --yes
 `TranscriptRebuilder.rebuild(lease:)`, and `MeetingPostProcessor.run(lease:)`, so no
 other process can start labelling in between. It prints, for example, `Recovered 212
 chunks (1:46:10). Transcript rebuilt from 1812 saved phrases; transcribed 0:31 of
-uncovered audio. Speaker labels: 9 speakers.` `delete` without `--yes` refuses with a
+uncovered audio. Speaker labels: 9 speakers.` A Record Audio recording (docs/design.md "Audio
+recordings") that has no transcript is not rebuilt: `recover` sets its status to `audioOnly` and
+skips post-processing, unless `--recording-locale` or `--force` asks for a transcript. For every such
+recording whose `audio/Recording.m4a` is missing, `recover` makes it, and exits 3 when it cannot.
+`delete` without `--yes` refuses with a
 hint. Session arguments are paths, as today.
 
 **Tests.**

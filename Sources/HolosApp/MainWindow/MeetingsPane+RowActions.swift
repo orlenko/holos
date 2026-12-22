@@ -34,6 +34,7 @@ extension MeetingsPane {
     func rowActions(_ summary: SessionSummary) -> Set<MeetingRowActionsView.Kind> {
         var kinds: Set<MeetingRowActionsView.Kind> = [.open, .copyPath]
         if canTranscribeRecording(summary) { kinds.insert(.transcribeRecording) }
+        if canCreateRecordingFile(summary) { kinds.insert(.createRecordingFile) }
         if summary.hasAudioRecordingFile && !summary.audioDeleted { kinds.insert(.revealRecording) }
         if summary.transcriptID != nil { kinds.insert(.view) }
         if SessionCompareRecognitionCommand.finished(summary.manifestStatus), summary.chunkCount > 0,
@@ -80,6 +81,9 @@ extension MeetingsPane {
         case .transcribeRecording:
             guard canTranscribeRecording(summary) else { return NSSound.beep() }
             perform(.transcribeRecording, summary)
+        case .createRecordingFile:
+            guard canCreateRecordingFile(summary) else { return NSSound.beep() }
+            perform(.createRecordingFile, summary)
         case .revealRecording:
             guard summary.hasAudioRecordingFile, !summary.audioDeleted else { return NSSound.beep() }
             revealRecordingFile(summary)
