@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests what scripts/release.sh refuses to tag or merge. Everything it reaches is made here in a temporary folder:
+# Tests what scripts/release.sh refuses to tag, publish or merge. Everything it reaches is made here in a temporary folder:
 # local Git repositories stand in for GitHub's, and small scripts for gh, the keychain, the notary, and the website's
 # publisher. Nothing is signed, built, or sent anywhere.
 set -eu
@@ -95,12 +95,15 @@ prepare() {
     cp "$root/$plist" "$root/Resources/CLI-Info.plist" "$clone/Resources/"
     cp "$root/Sources/HolosCLI/Holos.swift" "$clone/Sources/HolosCLI/"
     cp "$root/scripts/release.sh" "$clone/scripts/"
+    # The real list of owner-run items, so a change to AGENTS.md that hides it from release.sh fails here.
+    cp "$root/AGENTS.md" "$clone/"
     printf '.build/\nbuild/\n' >"$clone/.gitignore"
-    # The build: a file for the DMG, and an appcast offering it.
+    # The build: a file for the DMG, different each time, and an appcast offering it.
     cat >"$clone/scripts/release-app.sh" <<'BUILD'
 #!/bin/sh
 mkdir -p build/release
-echo "$1" >"build/release/VoiceIsLocal-$1.dmg"
+echo build >>"$STATE/builds"
+echo "$1, build $(wc -l <"$STATE/builds")" >"build/release/VoiceIsLocal-$1.dmg"
 printf '<enclosure url="https://example.invalid/VoiceIsLocal-%s.dmg" length="%s"/>\n' "$1" \
     "$(stat -f %z "build/release/VoiceIsLocal-$1.dmg")" >build/release/appcast.xml
 BUILD
@@ -109,7 +112,12 @@ BUILD
     mkdir -p "$sparkle"
     printf '#!/bin/sh\necho "%s"\n' "$key" >"$sparkle/generate_keys"
     printf '#!/bin/sh\nexit 0\n' >"$sparkle/sign_update"
-    printf '#!/bin/sh\necho "site $*" >>"$STATE/calls"\n' >"$STATE/publisher"
+    # The website's publisher; it refuses to publish while $STATE/site-down exists.
+    cat >"$STATE/publisher" <<'SITE'
+#!/bin/sh
+echo "site $*" >>"$STATE/calls"
+case "$*" in *--dry-run*) ;; *) [ ! -f "$STATE/site-down" ] ;; esac
+SITE
     chmod +x "$sparkle/generate_keys" "$sparkle/sign_update" "$STATE/publisher"
     printf '## What'"'"'s new\n\n- Something.\n' >"$STATE/notes.md"
     git -C "$clone" add -A
@@ -132,15 +140,34 @@ BUILD
     git clone --quiet --bare "$STATE/tap" "$STATE/tap.git"
 
     : >"$STATE/calls"
+    : >"$STATE/builds"
     runs checks completed success tests completed success >"$STATE/holos.json"
     runs build-test completed success audit completed success >"$STATE/tap.json"
 }
 
+# release [OPTION...]: the run that tags, builds and publishes, without a terminal.
 release() {
     status=0
-    PATH="$bin:$PATH" SITE_PUBLISHER="$STATE/publisher" "$clone/scripts/release.sh" "$new" --notes "$STATE/notes.md" \
-        >"$STATE/out" 2>&1 || status=$?
+    PATH="$bin:$PATH" SITE_PUBLISHER="$STATE/publisher" "$clone/scripts/release.sh" "$new" --notes "$STATE/notes.md" "$@" \
+        >"$STATE/out" 2>&1 </dev/null || status=$?
 }
+# release_checked: the same, by someone who then tries the build and confirms it.
+release_checked() {
+    release
+    release --smoke-passed "$(dmg_start)"
+}
+# release_typing TEXT: the same in a terminal, where TEXT is typed.
+release_typing() {
+    status=0
+    PATH="$bin:$PATH" SITE_PUBLISHER="$STATE/publisher" python3 -c '
+import os, pty, subprocess, sys
+ours, theirs = pty.openpty()
+os.write(ours, sys.argv[1].encode() + b"\n")
+sys.exit(subprocess.run(sys.argv[2:], stdin=theirs, timeout=60).returncode)
+' "$1" "$clone/scripts/release.sh" "$new" --notes "$STATE/notes.md" >"$STATE/out" 2>&1 || status=$?
+}
+# The start of the SHA-256 of the DMG that is built, which confirms its smoke check.
+dmg_start() { shasum -a 256 "$clone/build/release/VoiceIsLocal-$new.dmg" | cut -c1-12; }
 
 failures=0
 shown=
@@ -160,6 +187,21 @@ refused() {
     [ -z "$(tagged)" ] || bad "v$new was pushed"
     grep -Fq "$1" "$STATE/out" || bad "the message does not say '$1'"
 }
+# unpublished TEXT: nothing went to GitHub's releases, the website or the cask, and the message has TEXT.
+unpublished() {
+    [ "$status" -ne 0 ] || bad "the release says it succeeded"
+    ! called 'gh release create' || bad "the GitHub release was created"
+    ! called 'site ' || bad "the website's publisher ran"
+    ! called 'gh pr ' || bad "the cask was touched"
+    grep -Fq -- "$1" "$STATE/out" || bad "the message does not say '$1'"
+}
+published() {
+    [ "$status" -eq 0 ] || bad "exit $status"
+    called "gh release create v$new " || bad "no GitHub release was created"
+    called "site $new .*/build/release\$" || bad "the website's publisher did not run"
+    called 'gh pr merge ' || bad "the cask was not merged"
+}
+built_times() { [ "$(wc -l <"$STATE/builds")" -eq "$1" ] || bad "built $(wc -l <"$STATE/builds") times, not $1"; }
 # cask_refused TEXT: the cask was left alone, and the message has TEXT.
 cask_refused() {
     [ "$status" -ne 0 ] || bad "the release says it succeeded"
@@ -181,7 +223,7 @@ name="green checks"
 prepare green
 runs build-test queued null audit in_progress null >"$STATE/tap.json"
 runs build-test completed success audit completed success >"$STATE/tap.json.next"
-release
+release_checked
 [ "$status" -eq 0 ] || bad "exit $status"
 [ "$(tagged)" = "$version_commit" ] || bad "v$new is not the version commit"
 called 'site ' || bad "the website's publisher did not run"
@@ -204,7 +246,7 @@ refused "tests: failure"
 name="a check that failed, then passed when run again"
 prepare rerun
 runs checks completed success tests completed failure tests completed success >"$STATE/holos.json"
-release
+release_checked
 [ "$status" -eq 0 ] || bad "exit $status"
 
 name="a check that passed, then failed when run again"
@@ -243,14 +285,104 @@ refused "A fix merged too late"
 name="the tap reports no checks"
 prepare tap-none
 echo '{"check_runs":[]}' >"$STATE/tap.json"
-release
+release_checked
 cask_refused "no checks"
 
 name="the tap's checks fail"
 prepare tap-failed
 runs build-test completed success audit completed cancelled >"$STATE/tap.json"
-release
+release_checked
 cask_refused "audit: cancelled"
+
+name="a build nobody confirmed"
+prepare "it's unconfirmed"
+release
+unpublished "./scripts/release.sh $new --notes "
+[ "$(tagged)" = "$version_commit" ] || bad "v$new is not the version commit"
+for text in "1. Dictate into a terminal" "4. Leave the app idle" "/clone/build/release/VoiceIsLocal-$new.dmg"; do
+    grep -Fq "$text" "$STATE/out" || bad "it does not show '$text'"
+done
+! grep -Fq "Owner decisions" "$STATE/out" || bad "it shows more of AGENTS.md than the list"
+[ "$(git -C "$clone" symbolic-ref --short HEAD)" = main ] || bad "the clone was left on the tag"
+release
+unpublished "--smoke-passed $(dmg_start)"
+
+name="the command it prints"
+command=$(tail -1 "$STATE/out")
+status=0
+(cd "$clone" && PATH="$bin:$PATH" sh -c "$command") >"$STATE/out" 2>&1 </dev/null || status=$?
+published
+built_times 1
+
+name="a confirmation of another build"
+prepare rebuilt
+release
+earlier=$(dmg_start)
+rm "$clone/build/release/appcast.xml"
+release
+built_times 2
+unpublished "--smoke-passed $(dmg_start)"
+release --smoke-passed "$earlier"
+unpublished "'$earlier' is not the start"
+release --smoke-passed "$(dmg_start | cut -c1-11)"
+unpublished "12 characters or more"
+release
+unpublished "nobody has confirmed"
+
+name="a build made after a confirmed one"
+touch "$STATE/site-down"
+release --smoke-passed "$(dmg_start)"
+rm "$STATE/released" "$clone/build/release/appcast.xml"
+: >"$STATE/calls"
+release
+built_times 3
+unpublished "nobody has confirmed"
+
+name="a confirmation before the build"
+prepare early
+release --smoke-passed 0123456789ab
+refused "confirms a finished build"
+built_times 0
+
+name="the website failing after the confirmation"
+prepare site-down
+touch "$STATE/site-down"
+release_checked
+[ "$status" -ne 0 ] || bad "the release says it succeeded"
+called "gh release create v$new " || bad "no GitHub release was created"
+rm "$STATE/site-down"
+release
+published
+built_times 1
+
+name="typing the confirmation in a terminal"
+prepare typed
+release_typing yes
+unpublished "'yes' is not the start"
+release_typing ''
+unpublished "nobody has confirmed"
+release_typing "$(dmg_start)"
+published
+built_times 1
+
+name="building without publishing"
+prepare no-publish
+release --no-publish
+[ "$status" -eq 0 ] || bad "exit $status"
+grep -Fq "Not published (--no-publish)" "$STATE/out" || bad "it does not say that nothing was published"
+! grep -Fq "smoke" "$STATE/out" || bad "it asks for the smoke check"
+release --no-publish --smoke-passed "$(dmg_start)"
+unpublished "leave out --no-publish"
+
+name="no list of items"
+prepare no-list
+echo "Nothing to try." >"$clone/AGENTS.md"
+git -C "$clone" commit --quiet -am "Drop the list"
+git -C "$clone" push --quiet origin main
+git -C "$clone" tag -a "v$new" -m "Tagged" "$version_commit"
+git -C "$clone" push --quiet origin "v$new"
+release
+unpublished 'no "Owner-run items" list'
 
 name="the workflow's job names"
 STATE=$work/names

@@ -4,7 +4,7 @@
 # signs, and notarizes the DMG with scripts/release-app.sh, and publishes it: the GitHub release, voiceislocal.com
 # (the site's scripts/publish-release.sh), and the Homebrew cask.
 #
-#   scripts/release.sh [patch|minor|major|<version>] [--notes FILE] [--no-publish]
+#   scripts/release.sh [patch|minor|major|<version>] [--notes FILE] [--no-publish | --smoke-passed SHA]
 #
 # patch (the default), minor, or major raises the version in Resources/App-Info.plist and opens the pull request.
 # <version> opens it too, unless origin/main already has that version: then the commit that set it is tagged
@@ -18,6 +18,11 @@
 # --notes FILE: the release's "## What's new" section in Markdown; the GitHub release adds the install steps and the
 # SHA-256. Needed unless the GitHub release v<version> exists. --no-publish stops after the build.
 #   SITE_PUBLISHER  the site's publisher; default ../voiceislocal.com/scripts/publish-release.sh next to this clone.
+# Nothing is published until someone who tried the finished DMG confirms its smoke check (AGENTS.md "Review and
+# tests", the owner-run items): in a terminal the script lists the items and asks for the start of the DMG's SHA-256;
+# without one it stops and prints the command that goes on. --smoke-passed SHA: that confirmation, the first 12 or more
+# characters of the SHA-256. It is kept next to the DMG and counts for that file only, so a run that resumes publishing
+# does not ask again, and a new build does.
 # A new version starts from a clean main that matches origin/main. The version commit changes only the three
 # version lines (both Info.plists and `voiceislocal --version`) and goes to main through a pull request on
 # release/v<version>, which any merge method may merge. The second run tags only a version commit that lacks nothing
@@ -32,6 +37,7 @@ usage() {
 request="patch"
 notes=
 publish=yes
+smoke_passed=
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--help) usage; exit 0 ;;
@@ -42,6 +48,11 @@ while [ $# -gt 0 ]; do
             shift 2
             ;;
         --no-publish) publish=no; shift ;;
+        --smoke-passed)
+            [ -n "${2:-}" ] || { printf "release: --smoke-passed needs the start of the DMG's SHA-256.\n" >&2; exit 1; }
+            smoke_passed=$2
+            shift 2
+            ;;
         -*) printf 'release: unknown option %s\n' "$1" >&2; exit 1 ;;
         *)
             [ -z "${request_given:-}" ] \
@@ -52,6 +63,8 @@ while [ $# -gt 0 ]; do
             ;;
     esac
 done
+[ -z "$smoke_passed" ] || [ "$publish" = yes ] \
+    || { printf 'release: --smoke-passed is for publishing; leave out --no-publish.\n' >&2; exit 1; }
 cd "$(dirname "$0")/.."
 
 fail() {
@@ -149,8 +162,8 @@ elif is_version "$request" && [ "$request" = "$merged_version" ]; then
 else
     command -v gh >/dev/null || fail "The GitHub CLI (gh) opens the version pull request; install it first."
     [ "$start_branch" = main ] || fail "Switch to main first (git switch main)."
-    [ -z "$notes" ] && [ "$publish" = yes ] \
-        || fail "--notes and --no-publish are for the second run, which builds; this run only opens the version pull request."
+    [ -z "$notes" ] && [ "$publish" = yes ] && [ -z "$smoke_passed" ] \
+        || fail "--notes, --no-publish and --smoke-passed are for the second run, which builds; this run only opens the version pull request."
     [ -z "$(git rev-list origin/main..HEAD)" ] || fail "main has commits origin/main lacks; push or drop them first."
     git merge --quiet --ff-only origin/main
 
@@ -206,8 +219,6 @@ Tier: Release; triggers: none"
     exit 0
 fi
 
-release_dir=$PWD/build/release
-dmg=$release_dir/VoiceIsLocal-$version.dmg
 # A plain assignment, so a gh failure stops the script under set -e.
 # With --no-publish too: a rebuild would delete a published DMG and its signed appcast.
 published_digest=$(github_dmg_digest)
@@ -223,6 +234,7 @@ else
     built || fail "The build did not leave a stapled $dmg and an appcast offering it."
 fi
 [ "$publish" = yes ] || { printf '\nNot published (--no-publish).\n'; exit 0; }
+confirm_smoke
 publish_github
 publish_site
 publish_cask
@@ -290,6 +302,11 @@ Run this again once they have."
 
 # Before tagging or building: what publishing needs is here.
 check_publishing() {
+    release_dir=$PWD/build/release
+    dmg=$release_dir/VoiceIsLocal-$version.dmg
+    # Building now would make a DMG nobody has tried.
+    [ -z "$smoke_passed" ] || built \
+        || fail "--smoke-passed confirms a finished build, and $release_dir has none of $version. Run this without it to build."
     # Also without publishing: gh tells whether the DMG is already on GitHub, which must never be rebuilt.
     command -v gh >/dev/null || fail "The GitHub CLI (gh) is needed to build and publish a release; install it first."
     [ "$publish" = yes ] || return 0
@@ -337,6 +354,46 @@ built() {
 
 dmg_sha() {
     shasum -a 256 "$dmg" | awk '{print $1}'
+}
+
+# Stops unless someone who tried this DMG confirmed its smoke check, now or in an earlier run. The confirmation is the
+# DMG's SHA-256: a tag can be built twice, so neither the version nor the commit says which build was tried.
+confirm_smoke() {
+    confirmed=$release_dir/VoiceIsLocal-$version-smoke-passed
+    sha=$(dmg_sha)
+    if [ -z "$smoke_passed" ]; then
+        [ "$(cat "$confirmed" 2>/dev/null)" != "$sha" ] || return 0
+        step "Smoke check of Voice is Local $version, before anything is published"
+        # The list has one home, AGENTS.md; origin/main's, so a list this cannot find is fixed without a new version.
+        items=$(git show origin/main:AGENTS.md \
+            | awk '/^Owner-run items/ { on = 1 } on && /^(\*\*|#)/ { exit } on { print ($0 == "" ? "" : "    " $0) }')
+        printf '%s\n' "$items" | grep -q '^    1\. ' \
+            || fail "AGENTS.md on origin/main has no \"Owner-run items\" list to show; nothing is published."
+        printf '%s\n\n    DMG:     %s\n    SHA-256: %s\n\n' "$items" "$dmg" "$sha"
+        short=$(printf '%.12s' "$sha")
+        if [ -t 0 ]; then
+            printf 'Install the app from this DMG and go through the items. Once all of them pass, type %s to publish: ' "$short"
+            read -r smoke_passed || true
+        fi
+        [ -n "$smoke_passed" ] || fail "Not published: nobody has confirmed the smoke check of this build, which is kept. Once every item passes on the app from this DMG, run:
+$(resume_command) --smoke-passed $short"
+        # The file may have been replaced while the question stood.
+        sha=$(dmg_sha)
+    fi
+    [ "${#smoke_passed}" -ge 12 ] && [ "${sha#"$smoke_passed"}" != "$sha" ] \
+        || fail "Not published: '$smoke_passed' is not the start (12 characters or more) of this DMG's SHA-256, $sha. The smoke check must be of this build: $dmg"
+    printf '%s\n' "$sha" >"$confirmed" || fail "Not published: the confirmation could not be saved in $confirmed."
+}
+
+# This run's command, for the shell, with the settings publishing needs.
+resume_command() {
+    [ -z "${DEVELOPER_ID:-}" ] || printf 'DEVELOPER_ID=%s ' "$(quoted "$DEVELOPER_ID")"
+    [ -z "${SITE_PUBLISHER:-}" ] || printf 'SITE_PUBLISHER=%s ' "$(quoted "$SITE_PUBLISHER")"
+    printf './scripts/release.sh %s' "$version"
+    [ -z "$notes" ] || printf ' --notes %s' "$(quoted "$notes")"
+}
+quoted() {
+    printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
 
 # The GitHub release: the notes' "What's new", then how to install, with the DMG attached. A release an earlier run
