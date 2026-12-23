@@ -352,15 +352,21 @@ built() {
     "$sparkle_bin/sign_update" --verify "$release_dir/appcast.xml" >/dev/null
 }
 
+# The DMG's SHA-256, or a failure: an empty or cut one must never be compared or published. Callers add `|| exit 1`,
+# since the failure ends only the $(...) it runs in.
 dmg_sha() {
-    shasum -a 256 "$dmg" | awk '{print $1}'
+    line=$(shasum -a 256 "$dmg") || fail "Computing the SHA-256 of $dmg failed; stopped before publishing anything more."
+    line=${line%% *}
+    case "$line" in *[!0-9a-f]*) line= ;; esac
+    [ "${#line}" -eq 64 ] || fail "shasum gave no SHA-256 for $dmg; stopped before publishing anything more."
+    printf '%s\n' "$line"
 }
 
 # Stops unless someone who tried this DMG confirmed its smoke check, now or in an earlier run. The confirmation is the
 # DMG's SHA-256: a tag can be built twice, so neither the version nor the commit says which build was tried.
 confirm_smoke() {
     confirmed=$release_dir/VoiceIsLocal-$version-smoke-passed
-    sha=$(dmg_sha)
+    sha=$(dmg_sha) || exit 1
     if [ -z "$smoke_passed" ]; then
         [ "$(cat "$confirmed" 2>/dev/null)" != "$sha" ] || return 0
         step "Smoke check of Voice is Local $version, before anything is published"
@@ -378,7 +384,7 @@ confirm_smoke() {
         [ -n "$smoke_passed" ] || fail "Not published: nobody has confirmed the smoke check of this build, which is kept. Once every item passes on the app from this DMG, run:
 $(resume_command) --smoke-passed $short"
         # The file may have been replaced while the question stood.
-        sha=$(dmg_sha)
+        sha=$(dmg_sha) || exit 1
     fi
     [ "${#smoke_passed}" -ge 12 ] && [ "${sha#"$smoke_passed"}" != "$sha" ] \
         || fail "Not published: '$smoke_passed' is not the start (12 characters or more) of this DMG's SHA-256, $sha. The smoke check must be of this build: $dmg"
@@ -400,13 +406,14 @@ quoted() {
 # left as a draft, or without the DMG, is finished here.
 publish_github() {
     step "GitHub release v$version"
+    sha=$(dmg_sha) || exit 1
     if github_release_exists; then
         digest=$(github_dmg_digest)
         if [ -z "$digest" ] || [ "$digest" = pending ]; then
             # Missing, or an upload an earlier run left unfinished.
             gh release upload "v$version" "$dmg" -R "$app_repo" --clobber \
                 || fail "Uploading the DMG to the GitHub release failed; run this again."
-        elif [ "$digest" != "sha256:$(dmg_sha)" ]; then
+        elif [ "$digest" != "sha256:$sha" ]; then
             fail "The GitHub release v$version has a different VoiceIsLocal-$version.dmg ($digest)."
         fi
         is_draft=$(gh release view "v$version" -R "$app_repo" --json isDraft --jq .isDraft) \
@@ -439,7 +446,7 @@ publish_github() {
 
 Needs macOS 27 or later, on Apple Silicon. Signed by Bjola Software Inc. and notarized by Apple.
 
-SHA-256: \`$(dmg_sha)\`
+SHA-256: \`$sha\`
 NOTES
     } >"$body"
     gh release create "v$version" "$dmg" -R "$app_repo" --verify-tag --title "Voice is Local $version" --notes-file "$body" \
@@ -456,7 +463,7 @@ publish_site() {
 # The Homebrew cask's version and sha256, through a pull request on orlenko/homebrew-tap, once the DMG is live.
 publish_cask() {
     step "Homebrew cask"
-    sha=$(dmg_sha)
+    sha=$(dmg_sha) || exit 1
     tap=$work/tap
     gh repo clone orlenko/homebrew-tap "$tap" -- --quiet || fail "Cloning orlenko/homebrew-tap failed."
     cask=$tap/Casks/voiceislocal.rb

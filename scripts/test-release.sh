@@ -68,6 +68,20 @@ case "$*" in
 esac
 STUB
 
+# Every command below runs with this PATH, never through a login or interactive shell or zsh, whose startup files can
+# put the real gh first. Should a real tool run all the same, it has no credentials, and Git reaches only local folders.
+PATH=$bin:$PATH
+unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN ENV BASH_ENV DEVELOPER_ID NOTARY_PROFILE BUILD
+export PATH GH_CONFIG_DIR="$work/no-gh-login" GH_HOST=example.invalid GH_PROMPT_DISABLED=1
+export GIT_ALLOW_PROTOCOL=file GIT_TERMINAL_PROMPT=0
+stand_ins_only() {
+    for tool in gh security xcrun sleep; do
+        [ "$(/bin/sh -c "command -v $tool")" = "$bin/$tool" ] \
+            || { printf 'test-release: %s is not the stand-in; stopped.\n' "$tool" >&2; exit 1; }
+    done
+}
+stand_ins_only
+
 # runs NAME STATUS CONCLUSION...: GitHub's answer for a commit's check runs, oldest first.
 runs() {
     printf '{"check_runs":['
@@ -148,7 +162,7 @@ SITE
 # release [OPTION...]: the run that tags, builds and publishes, without a terminal.
 release() {
     status=0
-    PATH="$bin:$PATH" SITE_PUBLISHER="$STATE/publisher" "$clone/scripts/release.sh" "$new" --notes "$STATE/notes.md" "$@" \
+    SITE_PUBLISHER="$STATE/publisher" "$clone/scripts/release.sh" "$new" --notes "$STATE/notes.md" "$@" \
         >"$STATE/out" 2>&1 </dev/null || status=$?
 }
 # release_checked: the same, by someone who then tries the build and confirms it.
@@ -159,7 +173,7 @@ release_checked() {
 # release_typing TEXT: the same in a terminal, where TEXT is typed.
 release_typing() {
     status=0
-    PATH="$bin:$PATH" SITE_PUBLISHER="$STATE/publisher" python3 -c '
+    SITE_PUBLISHER="$STATE/publisher" python3 -c '
 import os, pty, subprocess, sys
 ours, theirs = pty.openpty()
 os.write(ours, sys.argv[1].encode() + b"\n")
@@ -213,7 +227,7 @@ cask_refused() {
 name="the version pull request"
 prepare version
 status=0
-(cd "$clone" && PATH="$bin:$PATH" SITE_PUBLISHER="$STATE/publisher" scripts/release.sh patch) >"$STATE/out" 2>&1 || status=$?
+(cd "$clone" && SITE_PUBLISHER="$STATE/publisher" scripts/release.sh patch) >"$STATE/out" 2>&1 || status=$?
 [ "$status" -eq 0 ] || bad "exit $status"
 called "gh pr create .*--title Set the version to 99.0.1 " || bad "no version pull request was opened"
 # The review-record check reads this line, and the pull request cannot merge without it.
@@ -310,7 +324,12 @@ unpublished "--smoke-passed $(dmg_start)"
 name="the command it prints, run from another folder"
 command=$(tail -1 "$STATE/out")
 status=0
-(cd / && PATH="$bin:$PATH" sh -c "$command") >"$STATE/out" 2>&1 </dev/null || status=$?
+stand_ins_only
+case "$command" in
+    "SITE_PUBLISHER='$work/"*) ;;
+    *) printf 'test-release: the printed command does not name the stand-in publisher; not running it: %s\n' "$command" >&2; exit 1 ;;
+esac
+(cd / && /bin/sh -c "$command") >"$STATE/out" 2>&1 </dev/null || status=$?
 published
 built_times 1
 
@@ -373,6 +392,32 @@ grep -Fq "Not published (--no-publish)" "$STATE/out" || bad "it does not say tha
 ! grep -Fq "smoke" "$STATE/out" || bad "it asks for the smoke check"
 release --no-publish --smoke-passed "$(dmg_start)"
 unpublished "leave out --no-publish"
+
+name="a DMG whose SHA-256 cannot be computed"
+prepare no-hash
+release
+start=$(dmg_start)
+real_path=$PATH
+mkdir "$STATE/broken"
+PATH=$STATE/broken:$real_path
+# No output, a cut hash, and 64 characters that are not a hash; the last one is right once, then fails, which is the
+# file going bad while the question stands.
+for body in 'exit 1' 'exit 0' 'echo "0123456789abcdef  x"' 'printf "%064d  x\n" 0 | tr 0 g' \
+    '[ ! -f "$0.used" ] || exit 1; : >"$0.used"; exec /usr/bin/shasum "$@"'; do
+    printf '#!/bin/sh\n%s\n' "$body" >"$STATE/broken/shasum"
+    chmod +x "$STATE/broken/shasum"
+    case "$body" in
+        *used*) release_typing "$start" ;;
+        *)
+            release --smoke-passed "$start"
+            unpublished "SHA-256"
+            release
+            ;;
+    esac
+    unpublished "stopped before publishing"
+    [ ! -e "$clone/build/release/VoiceIsLocal-$new-smoke-passed" ] || bad "a confirmation was saved"
+done
+PATH=$real_path
 
 name="no list of items"
 prepare no-list

@@ -161,6 +161,7 @@ Before anything is published, someone has to try that exact build. The script li
 The confirmation belongs to the DMG file, not to the version. It is saved next to the DMG, so a later run that resumes
 publishing does not ask again; a DMG built again needs its own. If an item fails, do not confirm: fix the cause and
 release a new version, since the tag already names this one's source. No option publishes without the confirmation.
+Running the script again for a version published before it asked, or whose saved confirmation is gone, asks once.
 
 Then it publishes, each step skipped when it is already done, so a run that stopped can be run again with the same
 version. A finished build (the DMG stapled, and an appcast offering it that verifies with the Sparkle key) is not built
