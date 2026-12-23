@@ -314,6 +314,7 @@ Also:
 - `scripts/test.sh` points `HOLOS_DATA_DIR` and `HOLOS_SUPPORT_DIR` at a temp folder and finds the TestingMacros plugin. A plain `swift test` does neither.
 - Global state is mostly controlled: 15 UserDefaults suites, 103 `@TaskLocal` injections.
 - Exception: `MainWindowNarrowTests:546-547` writes to `UserDefaults.standard`.
+- The suites are real preference domains of the user who runs the tests. A temporary `HOME` does not redirect them.
 
 **Time** [M]:
 - 99 `Task.sleep` calls, mostly 1–10 ms poll steps.

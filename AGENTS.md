@@ -173,8 +173,6 @@ apply. In short:
 - Before merge, on the final head: `./scripts/test.sh --no-parallel` and `scripts/check-size.sh` pass, and the
   review has no open blocker ("Review and tests"). For a moves-only refactor, the `--color-moved` evidence and an
   unchanged test suite are also required.
-- `.quality/` and `docs/quality-adoption.md` record a pilot setup of the shared quality runner, with execution
-  disabled. Passing or failing that runner does not decide a merge.
 
 ## Review and tests
 
