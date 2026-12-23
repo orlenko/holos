@@ -169,8 +169,13 @@ struct AudioRecordingTranscriptionTests {
             (info(nil), nil, placeholder, false),
         ]
         for (index, (info, status, locale, expected)) in cases.enumerated() {
-            #expect(AudioRecordingFile.isAudioRecording(info, status: status, locale: locale) == expected, "Case \(index)")
+            #expect(AudioRecordingFile.isAudioRecording(info, status: status, locale: locale,
+                                                        transcribedOnRequest: false) == expected, "Case \(index)")
         }
+        #expect(AudioRecordingFile.isAudioRecording(info(nil), status: status(.off), locale: "fr-CA",
+                                                    transcribedOnRequest: true))
+        #expect(!AudioRecordingFile.isAudioRecording(info(nil), status: status(.live), locale: "fr-CA",
+                                                     transcribedOnRequest: true))
     }
 
     /// Earlier versions transcribed an interrupted recording as an en-US meeting and labelled its speakers.
@@ -200,6 +205,53 @@ struct AudioRecordingTranscriptionTests {
         #expect(SessionCatalog.summary(session: session).hasAudioRecordingFile)
     }
 
+    /// Transcribing it replaced the placeholder language that tells an older recording apart.
+    @Test(.timeLimit(.minutes(1)))
+    func anOlderRecordingTranscribedInAnotherLanguageCanStillGetItsFile() async throws {
+        let temp = try TemporaryDirectory("audio-recording-older-language", permissions: 0o700)
+        defer { temp.remove() }
+        let session = try await Self.recording(in: temp.url)
+        try Self.writeStatus(session, transcription: .off)
+        let speech = FakeSpeechFactory([FakeSpeechScript(segments: [
+            TranscriptSegment(start: 0, end: 0.75, text: "Un exemple.")
+        ])])
+        _ = try await SessionRecoveryCommand.run(.init(session: session, postProcess: false, recordingLocale: "fr-CA"),
+            voiceSamples: .none, diarizer: nil, makeSpeech: speech.factory, freeSpace: FixedFreeSpace(.max))
+        try? FileManager.default.removeItem(at: SessionPaths.audioRecording(session))
+        #expect(try SessionArchive.readManifest(at: session).locale == "fr-CA")
+        #expect(SessionCatalog.summary(session: session).isAudioRecording)
+        let outcome = try await Self.recover(session, audioFileOnly: true)
+        #expect(outcome.exitCode == 0)
+        #expect(SessionCatalog.summary(session: session).hasAudioRecordingFile)
+    }
+
+    /// Its transcript was rebuilt without transcribing (`--no-transcribe`), so a plain Recover would transcribe it.
+    @Test(.timeLimit(.minutes(1)))
+    func makingTheFileNeverTouchesTheTranscript() async throws {
+        let temp = try TemporaryDirectory("audio-recording-file-only", permissions: 0o700)
+        defer { temp.remove() }
+        let session = try await Self.stoppedRecording(in: temp.url, ending: .capturing, transcription: .live)
+        _ = try await SessionRecoveryCommand.run(.init(session: session, transcribe: false, postProcess: false),
+            voiceSamples: .none, diarizer: nil, freeSpace: FixedFreeSpace(.max))
+        let transcriptID = try #require(try SessionArchive.currentTranscriptID(at: session))
+        try Self.writeStatus(session, transcription: .off)
+        let outcome = try await Self.recover(session, audioFileOnly: true)
+        #expect(outcome.exitCode == 0)
+        #expect(outcome.rebuild == nil && outcome.postProcessing == nil)
+        #expect(try SessionArchive.currentTranscriptID(at: session) == transcriptID)
+        #expect(SessionCatalog.summary(session: session).hasAudioRecordingFile)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aMeetingGetsNoAudioFile() async throws {
+        let temp = try TemporaryDirectory("audio-recording-file-only-meeting", permissions: 0o700)
+        defer { temp.remove() }
+        let session = try await Self.stoppedRecording(in: temp.url, ending: .failed, transcription: .live)
+        await #expect(throws: HolosError.self) { try await Self.recover(session, audioFileOnly: true) }
+        #expect(try SessionArchive.currentTranscriptID(at: session) == nil)
+        #expect(!SessionCatalog.summary(session: session).hasAudioRecordingFile)
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func anInterruptedMeetingInTheSameLanguageIsStillTranscribed() async throws {
         let temp = try TemporaryDirectory("audio-recording-meeting", permissions: 0o700)
@@ -215,8 +267,9 @@ struct AudioRecordingTranscriptionTests {
         #expect(!SessionCatalog.summary(session: session).hasAudioRecordingFile)
     }
 
-    private static func recover(_ session: URL) async throws -> SessionRecoveryCommand.Outcome {
-        try await SessionRecoveryCommand.run(.init(session: session), voiceSamples: .none, diarizer: nil,
+    private static func recover(_ session: URL,
+                                audioFileOnly: Bool = false) async throws -> SessionRecoveryCommand.Outcome {
+        try await SessionRecoveryCommand.run(.init(session: session, audioFileOnly: audioFileOnly), voiceSamples: .none, diarizer: nil,
             makeSpeech: { _, _, _, _ in
                 Issue.record("An audio-only recording must not create a speech recognizer.")
                 throw HolosError.unavailable("Speech disabled in fixture.")

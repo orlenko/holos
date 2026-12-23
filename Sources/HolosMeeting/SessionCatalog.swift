@@ -292,7 +292,9 @@ public enum SessionCatalog {
             summaryProblem: summaryRead.problem,
             manifestName: manifest.name,
             hasAudioRecordingFile: AudioRecordingFile.exists(session: session),
-            isAudioRecording: AudioRecordingFile.isAudioRecording(meeting, status: status, locale: manifest.locale))
+            isAudioRecording: AudioRecordingFile.isAudioRecording(
+                meeting, status: status, locale: manifest.locale,
+                transcribedOnRequest: AudioRecordingFile.transcribedOnRequest(session: session)))
     }
 
     /// What the background-job lock says runs on meeting `sessionID`: a summary, a final transcript or an echo analysis

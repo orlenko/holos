@@ -92,10 +92,10 @@ extension HolosAppDelegate {
             : "Voice is Local indexes the saved audio, rebuilds the transcript from what was transcribed while recording, transcribes the rest, and labels speakers. Saved audio is never changed."
     }
 
-    /// Recover makes a recording's missing file; nothing is transcribed or labelled.
+    /// Makes a recording's missing file; its transcript stays as it is.
     func createRecordingFile(_ summary: SessionSummary) {
         startMeetingCommand(.createRecordingFile, summary,
-            arguments: ["session", "recover", summary.directory.path, "--no-postprocess", "--json"],
+            arguments: ["session", "recover", summary.directory.path, "--audio-file-only", "--json"],
             doing: "Preparing the audio file…")
     }
 

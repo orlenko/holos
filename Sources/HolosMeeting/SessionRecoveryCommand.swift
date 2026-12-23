@@ -26,12 +26,16 @@ public enum SessionRecoveryCommand {
         public var vocabulary: [String]?
         /// Explicit opt-in to transcribe an audio-only recording in this language.
         public var recordingLocale: String?
+        /// Only make a Record Audio recording's missing file (`--audio-file-only`): its transcript, if any, stays as it
+        /// is, and nothing is transcribed or labelled.
+        public var audioFileOnly: Bool
 
         public init(session: URL, transcribe: Bool = true, postProcess: Bool = true, force: Bool = false,
-                    vocabulary: [String]? = nil, recordingLocale: String? = nil) {
+                    vocabulary: [String]? = nil, recordingLocale: String? = nil, audioFileOnly: Bool = false) {
             self.session = session; self.transcribe = transcribe; self.postProcess = postProcess
             self.force = force; self.vocabulary = vocabulary
             self.recordingLocale = recordingLocale
+            self.audioFileOnly = audioFileOnly
         }
     }
 
@@ -170,6 +174,14 @@ public enum SessionRecoveryCommand {
             }
             try TranscriptRebuilder.checkAudioRecording(session: session, manifest: SessionArchive.readManifest(at: session))
         }
+        if request.audioFileOnly {
+            guard request.recordingLocale == nil, !request.force else {
+                throw HolosError.invalidInput("Making only the audio file cannot be combined with transcribing or a forced recovery.")
+            }
+            guard AudioRecordingFile.isAudioRecording(session: session, manifest: try SessionArchive.readManifest(at: session)) else {
+                throw HolosError.unavailable("Only a Record Audio recording has an audio file.")
+            }
+        }
 
         progress("Recovering the saved audio…")
         // Recovery rewrites `processing` to `interrupted`; the status before it decides whether a transcript saved
@@ -214,7 +226,7 @@ public enum SessionRecoveryCommand {
         } catch {
             throw afterRecovery("its transcript cannot be read", error)
         }
-        let postProcess = request.postProcess && !finishesRecording
+        let postProcess = request.postProcess && !finishesRecording && !request.audioFileOnly
         if finishesRecording {
             if chunks == 0 {
                 // Its status stays as it is: there is no recording to finish.
@@ -227,6 +239,8 @@ public enum SessionRecoveryCommand {
                     throw afterRecovery("it could not be saved as an audio recording", error)
                 }
             }
+        } else if request.audioFileOnly || (!rebuildsTranscript && isAudioRecording && status == ArchiveStatus.audioOnly) {
+            // Only its file can be missing.
         } else if rebuildsTranscript {
             progress("Rebuilding the transcript…")
             do {
@@ -241,8 +255,6 @@ public enum SessionRecoveryCommand {
                 throw afterRecovery("the transcript could not be rebuilt", error)
             }
             step(.rebuilt)
-        } else if isAudioRecording, status == ArchiveStatus.audioOnly {
-            // Finished already; only its file can be missing.
         } else if stoppedCapturing {
             parts.append("Nothing to rebuild: the recorder was interrupted after it stopped capturing and keeps the "
                 + "transcript saved when it stopped. Use --force to rebuild its transcript from the saved phrases "
