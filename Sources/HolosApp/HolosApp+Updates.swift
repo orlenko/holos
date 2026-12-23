@@ -16,8 +16,10 @@ import Sparkle
 /// 3. The answer has one home, Sparkle's key in `defaults`: written directly before Sparkle starts and through
 ///    `automaticallyChecksForUpdates` after, so Sparkle reschedules its checks.
 /// 4. Sparkle never shows its own permission prompt (`updaterShouldPromptForPermissionToCheck`).
-/// 5. Sparkle never relaunches the app, which replaces its files, while `meetingRuns`: recorders and their speaker
-///    labelling run from the app's bundle and go on after it quits.
+/// 5. While Sparkle's installer waits for the app to exit (`installsAtExit`), no quit goes ahead while `meetingRuns`
+///    (`holdsQuit`), whoever asks for it: the installer then replaces the bundle, which recorders and their speaker
+///    labelling run from after the app has quit. Sparkle's own question before a relaunch does not do: it comes once
+///    per update, and not at all for other quits.
 @MainActor
 final class AppUpdates: NSObject, SPUUpdaterDelegate {
     /// Whether this build can update itself: a release build with a feed and a key.
@@ -26,8 +28,13 @@ final class AppUpdates: NSObject, SPUUpdaterDelegate {
     private var controller: SPUStandardUpdaterController?
     /// Whether a meeting is being recorded, saved or labelled, or a recorder may still run.
     var meetingRuns: () -> Bool = { false }
-    /// Tells the user, without blocking, that the update they chose to install waits for the meeting.
-    var onPostponed: () -> Void = {}
+    /// Asks whether to quit once the meeting is done; false keeps the app open.
+    var asksToWait: () -> Bool = { false }
+    /// Quits the app, which asks `holdsQuit` again.
+    var quit: () -> Void = {}
+    /// Sparkle's installer runs, also for an update downloaded on its own: any exit of the app installs the update.
+    var installsAtExit = false
+    private var waitingQuit: Task<Void, Never>?
 
     init(bundle: Bundle = .main, defaults: UserDefaults = .standard) {
         available = bundle.object(forInfoDictionaryKey: "SUFeedURL") is String
@@ -87,19 +94,32 @@ final class AppUpdates: NSObject, SPUUpdaterDelegate {
     /// The app asks its own question (`askAboutUpdateChecks`), worded for what it fetches; never Sparkle's.
     func updaterShouldPromptForPermissionToCheck(forUpdates updater: SPUUpdater) -> Bool { false }
 
-    /// After Install and Relaunch, before Sparkle asks the app to quit. Sparkle asks once per update.
-    func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
-                 untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
-        postponesRelaunch(installHandler)
+    /// Called when the installer has started; it waits for the app to exit from here on.
+    func updater(_ updater: SPUUpdater, didExtractUpdate item: SUAppcastItem) { installsAtExit = true }
+
+    func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
+        if Self.endsInstaller(error) { installsAtExit = false }
     }
 
-    /// Whether the relaunch waits (invariant 5); `install` then runs once no meeting does.
-    func postponesRelaunch(checkingEvery interval: Duration = .seconds(2), _ install: @escaping () -> Void) -> Bool {
-        guard meetingRuns() else { return false }
-        Task {
-            onPostponed()
-            while meetingRuns() { try? await Task.sleep(for: interval) }
-            install()
+    func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate updateItem: SUAppcastItem,
+                 state: SPUUserUpdateState) {
+        if choice == .skip, state.stage == .installing { installsAtExit = false }
+    }
+
+    /// Whether the installer is gone after `error`: Sparkle's codes for unpacking (3000s) and installing (4000s). A
+    /// failed check or download says nothing about an installer that waits already.
+    static func endsInstaller(_ error: any Error) -> Bool { (3_000..<5_000).contains((error as NSError).code) }
+
+    /// Whether this quit must not go ahead now (invariant 5). The user chooses whether the app quits by itself once the
+    /// meeting is done; every later quit asks again, and Cancel then ends that wait too.
+    func holdsQuit(checkingEvery interval: Duration = .seconds(2)) -> Bool {
+        waitingQuit?.cancel()
+        waitingQuit = nil
+        guard installsAtExit, meetingRuns() else { return false }
+        guard asksToWait() else { return true }
+        waitingQuit = Task {
+            while meetingRuns(), !Task.isCancelled { try? await Task.sleep(for: interval) }
+            if !Task.isCancelled { quit() }
         }
         return true
     }
@@ -110,15 +130,24 @@ extension HolosAppDelegate {
     /// Assistant is open, a dictation runs, or a meeting records, the question waits for a later launch: its alert is
     /// modal.
     func startUpdates() {
-        updates.meetingRuns = { [weak self] in
-            guard let self, let controller = self.meeting.controller else { return false }
-            return self.meetingIsBusy(controller.state) || !controller.sessionsInUse.isEmpty
+        updates.meetingRuns = { [weak self] in self?.meeting.controller?.worksOnMeeting ?? false }
+        updates.asksToWait = {
+            let alert = NSAlert()
+            alert.messageText = "Voice is Local is still working on a meeting."
+            alert.informativeText = """
+                An update installs as soon as Voice is Local quits, and would replace the files that recording, saving \
+                and labelling run from. Quit When Done keeps Voice is Local open until the meeting is done, then quits \
+                and installs the update.
+                """
+            alert.addButton(withTitle: "Quit When Done")
+            alert.addButton(withTitle: "Cancel")
+            NSApp.activate()
+            return alert.runModal() == .alertFirstButtonReturn
         }
-        updates.onPostponed = { [weak self] in
-            // Not an alert: one left open would hold up the wait and the relaunch.
-            self?.readAloud.notify("The update waits for the meeting", """
-                Voice is Local installs it and relaunches once nothing is being recorded, saved or labelled.
-                """)
+        updates.quit = {
+            // From the run loop, not from the task that waited: a quit answered later (`terminateLater`) needs the main
+            // queue, which stays blocked while a task on it runs.
+            RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
         }
         guard updates.launch() else { return }
         Task { @MainActor [weak self] in

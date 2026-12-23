@@ -645,6 +645,24 @@ struct MeetingControllerTuning: Sendable {
         !unexitedRecorders.isEmpty || launchedRecordersStillRun()
     }
 
+    /// Whether the meeting state leaves no room for other heavy work (a deep transcription pass): a meeting starting,
+    /// recording, or saving, one that failed while its recorder may still be capturing or post-processing, or a
+    /// recorder that has not exited (`recorderMayStillRun`).
+    public var isBusy: Bool {
+        if recorderMayStillRun() { return true }
+        switch state {
+        case .idle: return false
+        case .failed(let sessionID, _):
+            guard let sessionID, let directory = try? SessionLocator.resolve(sessionID, root: root) else { return false }
+            return [.capturing, .processing].contains(RecorderChannel.liveness(session: directory))
+        case .starting, .active, .finishing: return true
+        }
+    }
+
+    /// Whether a recorder, or a command of this app (`sessionsInUse`), works on a meeting. Their processes run from the
+    /// app's bundle and can outlive the app.
+    public var worksOnMeeting: Bool { isBusy || !sessionsInUse.isEmpty }
+
     /// True while a saved launched recorder still runs: one of this run whose exit was not reported, or one whose
     /// pid still names a process with the saved start time (a reused pid names a later one). Saved recorders that
     /// ended are forgotten.

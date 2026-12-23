@@ -326,10 +326,10 @@ The app updates itself with [Sparkle](https://sparkle-project.org) 2.10.0 (`Holo
 - **What it trusts.** The app accepts an appcast only with a valid signature (`SURequireSignedFeed`), and an update
   only when the DMG's EdDSA signature matches `SUPublicEDKey` (checked before the DMG is opened,
   `SUVerifyUpdateBeforeExtraction`) and the new app is signed with the same Developer ID.
-- **When it relaunches.** Not while a meeting is recorded, saved or labelled: recorders and labelling run from the
-  app's bundle after the app quits, and installing would replace their files. After Install and Relaunch the app says
-  that the update waits, and relaunches once nothing runs (`AppUpdates.postponesRelaunch`). Quitting the app by hand
-  with a downloaded update installs it at once.
+- **When it installs.** Sparkle's installer waits for the app to exit, whatever makes it quit. Not while a meeting is
+  recorded, saved or labelled: recorders and labelling run from the app's bundle after the app quits, and installing
+  would replace their files. A quit then asks whether to quit when the meeting is done, or not at all
+  (`AppUpdates.holdsQuit`). A crash or a forced quit cannot be held back.
 - **Local builds never check.** `scripts/build-app.sh` removes `SUFeedURL` from the build's Info.plist, so the app
   leaves Sparkle off and Settings shows the checkbox unavailable. They still bundle the framework, which the app
   links.

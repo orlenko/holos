@@ -333,7 +333,11 @@ permission prompt is open leaves a child with no session folder; after a quit or
 relaunched app refuses a new start ("The last recording is still stopping…") while that pid
 still names a process with the saved start time.
 
-Quit (`applicationShouldTerminate`) while `active`: alert "A meeting is recording."
+Quit (`applicationShouldTerminate`) while an update waits for the app to exit and a recorder or a command works on a
+meeting (`MeetingController.worksOnMeeting`): the quit is cancelled, and `[Quit When Done]` quits once that has ended
+(docs/release.md "Updates"). Without such an update, quitting is as follows.
+
+Quit while `active`: alert "A meeting is recording."
 Child mode: `[Stop and Save]` (send stop; `.terminateLater`; reply once the status phase
 is `transcribing` or later, at most 10 s; the recorder finishes labelling on its own),
 `[Keep Recording]` (quit the app only), `[Cancel]`. In-process mode: `[Stop and Save]`
