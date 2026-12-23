@@ -44,8 +44,9 @@ import Testing
 }
 
 @Test func nativeBufferExportProducesReadableAudio() async throws {
-    let voice = try #require(NativeSpeechRenderer.voices().first { $0.language == "en-US" })
     for ext in ["wav", "caf", "m4a"] {
+        // Looked up each time: the first use of a voice on a new Mac can replace it with one of another identifier.
+        let voice = try #require(NativeSpeechRenderer.voices().first { $0.language == "en-US" })
         let output = FileManager.default.temporaryDirectory
             .appendingPathComponent("holos-test-\(UUID().uuidString).\(ext)")
         defer { try? FileManager.default.removeItem(at: output) }

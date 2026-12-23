@@ -52,6 +52,7 @@ final class HistoryDetailView: NSView {
     private lazy var actionRow = WrappingRowView(views: [copyButton, copyHeardButton, correctButton, tidyButton,
                                                          deleteButton, feedback])
     private let content = NSStackView()
+    private let scroll = NSScrollView()
     private let empty = NSTextField(labelWithString: "")
     private var feedbackTask: Task<Void, Never>?
     private let dateFormatter: DateFormatter = {
@@ -172,7 +173,6 @@ final class HistoryDetailView: NSView {
         let document = FlippedView()
         document.translatesAutoresizingMaskIntoConstraints = false
         document.addSubview(content)
-        let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
         scroll.documentView = document
@@ -196,7 +196,13 @@ final class HistoryDetailView: NSView {
             empty.centerXAnchor.constraint(equalTo: centerXAnchor),
             empty.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+        // A mouse attached while the window is open brings the scroll bar, and only the clip view changes its size.
+        scroll.contentView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(clipViewResized),
+                                               name: NSView.frameDidChangeNotification, object: scroll.contentView)
     }
+
+    @objc private func clipViewResized() { needsLayout = true }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -205,7 +211,8 @@ final class HistoryDetailView: NSView {
     override func layout() {
         super.layout()
         // Small floors, so the detail at its narrowest (`HistoryPane.detailMinimumWidth`) is not held wider.
-        let width = max(100, bounds.width - 48)
+        // The clip view, since a scroll bar that is always shown takes its width from the text.
+        let width = max(100, scroll.contentView.bounds.width - 48)
         for label in [text, heard, rest] + Array(values.values) {
             let target = label === text || label === heard || label === rest ? width : max(60, width - 90)
             if label.preferredMaxLayoutWidth != target { label.preferredMaxLayoutWidth = target }
