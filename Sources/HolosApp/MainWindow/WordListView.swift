@@ -59,7 +59,10 @@ final class WordListView: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         searchField.setAccessibilityLabel("Search the word list")
         let header = NSStackView(views: [heading, countLabel, NSView(), searchField])
         header.spacing = 8
-        searchField.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        // Gives way in the narrowest window, where a scroll bar that is always shown takes some of the width.
+        let searchWidth = searchField.widthAnchor.constraint(equalToConstant: 220)
+        searchWidth.priority = .dragThatCannotResizeWindow
+        NSLayoutConstraint.activate([searchWidth, searchField.widthAnchor.constraint(greaterThanOrEqualToConstant: 160)])
 
         let column = NSTableColumn(identifier: Self.termColumn)
         column.title = "Term"

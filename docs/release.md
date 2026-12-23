@@ -135,8 +135,15 @@ since the last release tag. Otherwise it fast-forwards `main`, sets the version 
 checks that the change touches only those three lines. It commits "Set the version to X" on a new branch
 `release/vX`, pushes the branch, and opens a pull request for it with `gh`. Merge it by any method.
 
-The second run, given the version that `origin/main` now has, tags the newest commit on `origin/main` that changed
-the version line `vX`, pushes the tag, and runs `scripts/release-app.sh` with the identity, the
+The second run, given the version that `origin/main` now has, takes the newest commit on `origin/main` that changed
+the version line. It stops, and tags nothing, when:
+
+- `origin/main` has changes that commit lacks: the release would leave them out, so it lists them. Open the next
+  version to include them;
+- a job of `.github/workflows/ci.yml` (`checks`, `tests`) has not succeeded on that commit. A job still running
+  counts as not succeeded; wait for it and run the script again.
+
+Then it tags the commit `vX`, pushes the tag, and runs `scripts/release-app.sh` with the identity, the
 `voiceislocal-notary` profile, and `BUILD` set to the number of release tags (1.0.0 was build 1, 1.0.1 build 2).
 `DEVELOPER_ID`, `NOTARY_PROFILE`, and `BUILD` override those defaults. If the build or notarization fails after the
 tag is pushed, fix the cause and run it again with the same version: the tag exists, so it builds that tag without a
@@ -165,7 +172,9 @@ stops, run it again soon:
    app's update check does not offer the release yet. Do not work around this stop. Ask the owner (or the website's
    agent) to deploy the site, then run `./scripts/release.sh <version>` again; it finishes the site and then the cask.
 3. **Homebrew cask**: `version` and `sha256` of `Casks/voiceislocal.rb` in
-   [orlenko/homebrew-tap](https://github.com/orlenko/homebrew-tap), through a pull request it merges.
+   [orlenko/homebrew-tap](https://github.com/orlenko/homebrew-tap), through a pull request it merges once the
+   tap's `build-test` and `audit` jobs succeeded on it. When they fail, or none are reported within 2 minutes, the
+   script stops with the pull request open; run it again once the cause is fixed.
 
 `--no-publish` stops after the build (it still refuses to rebuild a version whose DMG is on GitHub). Without `--notes`, publishing needs the GitHub release to exist already; the
 script checks this, the `gh` CLI and the publisher before it tags or builds anything.
@@ -175,7 +184,8 @@ script checks this, the `gh` CLI and the publisher before it tags or builds anyt
 1. Set the version in `Resources/App-Info.plist` (or pass `VERSION` below), and the same version in
    `Resources/CLI-Info.plist` and in `voiceislocal --version` (`Sources/HolosCLI/Holos.swift`), which `VERSION`
    does not change; commit, and push.
-2. Tag that commit `v<version>` and push the tag before building:
+2. Once both jobs of `.github/workflows/ci.yml` succeeded on that commit, tag it `v<version>` and push the tag before
+   building:
 
    ```sh
    git tag v1.0.0
