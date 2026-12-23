@@ -153,8 +153,8 @@ new commit.
 Before anything is published, someone has to try that exact build. The script lists the owner-run items of `AGENTS.md`
 "Review and tests" with the DMG's path and SHA-256:
 
-- **In a terminal** it waits. Install the app from that DMG, go through the items, and type the first 12 characters of
-  the SHA-256, which the script shows. Any other answer stops it, unpublished.
+- **In a terminal** it waits. Install the app from that DMG, go through the items, and type the first 12 or more
+  characters of the SHA-256, which the script shows. Any other answer stops it, unpublished.
 - **Without a terminal**, as when an agent runs it, it exits with an error, unpublished, and prints the command that
   goes on: the same one with `--smoke-passed <sha>`. Run that once every item has passed.
 

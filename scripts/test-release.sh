@@ -297,7 +297,7 @@ cask_refused "audit: cancelled"
 name="a build nobody confirmed"
 prepare "it's unconfirmed"
 release
-unpublished "./scripts/release.sh $new --notes "
+unpublished "/scripts/release.sh' $new --notes "
 [ "$(tagged)" = "$version_commit" ] || bad "v$new is not the version commit"
 for text in "1. Dictate into a terminal" "4. Leave the app idle" "/clone/build/release/VoiceIsLocal-$new.dmg"; do
     grep -Fq "$text" "$STATE/out" || bad "it does not show '$text'"
@@ -307,10 +307,10 @@ done
 release
 unpublished "--smoke-passed $(dmg_start)"
 
-name="the command it prints"
+name="the command it prints, run from another folder"
 command=$(tail -1 "$STATE/out")
 status=0
-(cd "$clone" && PATH="$bin:$PATH" sh -c "$command") >"$STATE/out" 2>&1 </dev/null || status=$?
+(cd / && PATH="$bin:$PATH" sh -c "$command") >"$STATE/out" 2>&1 </dev/null || status=$?
 published
 built_times 1
 

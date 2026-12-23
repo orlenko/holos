@@ -385,11 +385,11 @@ $(resume_command) --smoke-passed $short"
     printf '%s\n' "$sha" >"$confirmed" || fail "Not published: the confirmation could not be saved in $confirmed."
 }
 
-# This run's command, for the shell, with the settings publishing needs.
+# This run's command, for a shell in any folder, with the settings publishing needs.
 resume_command() {
     [ -z "${DEVELOPER_ID:-}" ] || printf 'DEVELOPER_ID=%s ' "$(quoted "$DEVELOPER_ID")"
     [ -z "${SITE_PUBLISHER:-}" ] || printf 'SITE_PUBLISHER=%s ' "$(quoted "$SITE_PUBLISHER")"
-    printf './scripts/release.sh %s' "$version"
+    printf '%s %s' "$(quoted "$PWD/scripts/release.sh")" "$version"
     [ -z "$notes" ] || printf ' --notes %s' "$(quoted "$notes")"
 }
 quoted() {
