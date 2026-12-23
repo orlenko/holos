@@ -20,7 +20,8 @@
 #   SITE_PUBLISHER  the site's publisher; default ../voiceislocal.com/scripts/publish-release.sh next to this clone.
 # A new version starts from a clean main that matches origin/main. The version commit changes only the three
 # version lines (both Info.plists and `voiceislocal --version`) and goes to main through a pull request on
-# release/v<version>, which any merge method may merge. Run it in the Mac's own session, not over SSH, so the keychain
+# release/v<version>, which any merge method may merge. The second run tags only a version commit that lacks nothing
+# origin/main has and whose checks (`required_checks`) succeeded on GitHub. Run it in the Mac's own session, not over SSH, so the keychain
 # can ask for the signing key. See docs/release.md.
 set -eu
 
@@ -139,6 +140,7 @@ elif is_version "$request" && [ "$request" = "$merged_version" ]; then
     version_commit=$(git log -1 --format=%H -F \
         -S "<key>CFBundleShortVersionString</key><string>$version</string>" origin/main -- "$app_plist")
     [ -n "$version_commit" ] || fail "No commit on origin/main sets the version to $version."
+    check_version_commit
     git tag -a "v$version" -m "Voice is Local $version" "$version_commit"
     step "Pushing v$version ($(git rev-parse --short "$version_commit"))"
     git push --quiet origin "v$version"
@@ -195,7 +197,9 @@ else
     git push --quiet origin "$branch"
     git switch --quiet main
     body="The version commit for Voice is Local $version: the three version lines, nothing else. Once it is merged,
-\`scripts/release.sh $version\` on the release Mac tags it and builds the release."
+\`scripts/release.sh $version\` on the release Mac tags it and builds the release.
+
+Tier: Release; triggers: none"
     gh pr create --base main --head "$branch" --title "Set the version to $version" --body "$body" \
         || fail "Opening the pull request failed; $branch is pushed, so open it by hand."
     printf '\nMerge the pull request, then run scripts/release.sh %s to tag and build %s.\n' "$version" "$version"
@@ -227,6 +231,62 @@ printf '\nVoice is Local %s is published: GitHub, voiceislocal.com, and the Home
 
 app_repo=orlenko/holos
 site_publisher=${SITE_PUBLISHER:-$(cd .. && pwd)/voiceislocal.com/scripts/publish-release.sh}
+
+# Jobs of this repository's .github/workflows/ci.yml that must have succeeded on a commit before it is tagged.
+required_checks="checks tests"
+# Jobs of orlenko/homebrew-tap's workflow that must have succeeded on a cask change before it is merged.
+tap_checks="build-test audit"
+
+# unmet_checks REPO COMMIT "NAME...": a line for each check whose latest run on COMMIT did not succeed, saying why
+# ("tests: failure", "tests: still running", "tests: no run"). Nothing when all did.
+unmet_checks() {
+    check_runs=$(gh api "repos/$1/commits/$2/check-runs?per_page=100" --jq '
+        .check_runs | map(select(.app.slug == "github-actions")) | sort_by(.started_at)[]
+        | "\(.name) \(if .status == "completed" then .conclusion else "still running" end)"') || return 1
+    for check in $3; do
+        result=$(printf '%s\n' "$check_runs" | sed -n "s/^$check //p" | tail -1)
+        [ "$result" = success ] || printf '%s: %s\n' "$check" "${result:-no run}"
+    done
+}
+
+# The version commit is what gets tagged and built, so it must have everything origin/main has, and have passed.
+check_version_commit() {
+    if ! git diff --quiet "$version_commit" origin/main; then
+        fail "origin/main has changes the commit that set version $version ($(git rev-parse --short "$version_commit")) lacks, so this release would leave them out:
+$(git log --oneline --no-merges "$version_commit..origin/main")
+Nothing was tagged. To include them, open the next version (scripts/release.sh patch) and release that one."
+    fi
+    unmet=$(unmet_checks "$app_repo" "$version_commit" "$required_checks") \
+        || fail "Reading the checks of $version_commit from GitHub failed (above); nothing was tagged."
+    [ -z "$unmet" ] || fail "The checks on the commit that set version $version ($version_commit) have not all succeeded:
+$unmet
+Nothing was tagged. Run this again once they succeed: https://github.com/$app_repo/commit/$version_commit/checks"
+}
+
+# Waits until the tap's checks succeeded on cask commit $1: 2 minutes for them to appear, 30 for them to end.
+wait_for_tap_checks() {
+    tries=0
+    while :; do
+        unmet=$(unmet_checks orlenko/homebrew-tap "$1" "$tap_checks") \
+            || fail "Reading the cask pull request's checks failed (above); it is open and not merged. Run this again."
+        [ -n "$unmet" ] || return 0
+        ! printf '%s\n' "$unmet" | grep -qv -e ': no run$' -e ': still running$' \
+            || fail "The cask pull request's checks did not succeed, so it is open and not merged:
+$unmet"
+        tries=$((tries + 1))
+        case "$unmet" in
+            *": no run"*) [ "$tries" -lt 8 ] \
+                || fail "orlenko/homebrew-tap reported no checks for the cask pull request within 2 minutes, so it is open and not merged:
+$unmet
+See whether its workflow runs (https://github.com/orlenko/homebrew-tap/actions), then run this again." ;;
+        esac
+        [ "$tries" -lt 120 ] || fail "The cask pull request's checks have not ended after 30 minutes, so it is open and not merged:
+$unmet
+Run this again once they have."
+        [ "$tries" -ne 1 ] || printf "    waiting for the tap's checks\n"
+        sleep 15
+    done
+}
 
 # Before tagging or building: what publishing needs is here.
 check_publishing() {
@@ -366,7 +426,9 @@ publish_cask() {
         || gh pr create -R orlenko/homebrew-tap --base main --head "$branch" --title "voiceislocal $version" \
             --body "Bumps the cask to $version: the DMG is live at the cask's URL; sha256 $sha." >/dev/null \
         || fail "Opening the cask pull request failed; $branch is pushed."
-    gh pr merge "$branch" -R orlenko/homebrew-tap --squash --delete-branch >/dev/null \
+    cask_commit=$(git -C "$tap" rev-parse HEAD)
+    wait_for_tap_checks "$cask_commit"
+    gh pr merge "$branch" -R orlenko/homebrew-tap --squash --delete-branch --match-head-commit "$cask_commit" >/dev/null \
         || printf 'release: merging the cask pull request failed (above); checking the cask anyway.\n' >&2
     live=$(gh api repos/orlenko/homebrew-tap/contents/Casks/voiceislocal.rb --jq .content) \
         || fail "Reading the cask back from orlenko/homebrew-tap failed; run this again."
