@@ -189,9 +189,9 @@ is idle, or when it changes behaviour across sleep, wake, restart or update.
 
 **Round-1 question** for B: "What fails only in the signed build, or only in another app?"
 
-**Reviewers.** C: one local astra review (a local Codex review on the `gpt-6-astra` model). B: that review plus a
-second one, the GitHub Codex review when it has run on the pull request and otherwise hostile-eyes. When one is out of
-quota, use the others and say so in the record. A fix re-review is never a `@codex review` comment, which reviews the whole head: use a fresh local reviewer,
+**Reviewers.** C: the GitHub Codex review that starts when the PR opens; do not request another. B: that review plus
+one local astra review (a local Codex review on the `gpt-6-astra` model). When one reviewer is out of quota, use the
+other. A fix re-review is never a `@codex review` comment, which reviews the whole head: use a fresh local reviewer,
 astra or hostile-eyes, given `git diff <reviewed commit>..HEAD` and the "Review guidelines" below. A Codex review
 that starts by itself on a later head is read once for blockers; it opens no new round and does not reset the cap.
 Codex severity labels are not blocker marks: a Codex finding is a blocker claim when it describes a consequence in a
