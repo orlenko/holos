@@ -11,10 +11,7 @@ extension HolosAppDelegate {
         guard meeting.deep.coordinator == nil, let controller = meeting.controller,
               let commands = meeting.commands else { return }
         let environment = BackgroundJobCoordinator.Environment(
-            meetingBusy: { [weak self, weak controller] in
-                guard let self, let controller else { return false }
-                return self.meetingIsBusy(controller.state)
-            },
+            meetingBusy: { [weak controller] in controller?.isBusy ?? false },
             // Review owns a meeting while it is open, opening, or still saving.
             sessionsInUse: { [weak controller] in
                 guard let controller else { return [] }

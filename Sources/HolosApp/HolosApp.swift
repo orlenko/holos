@@ -270,7 +270,7 @@ final class HolosAppDelegate: NSObject, NSApplicationDelegate {
             reopenAfterQuit = false
             return .terminateCancel
         }
-        let reply = meetingShouldTerminate()
+        let reply = updates.holdsQuit() ? .terminateCancel : meetingShouldTerminate()
         if reply == .terminateCancel {
             reopenAfterQuit = false
             readings.quitCancelled()

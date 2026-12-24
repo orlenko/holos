@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import HolosAppModel
 import HolosTestSupport
+import Sparkle
 import Testing
 @testable import HolosApp
 
@@ -65,5 +66,76 @@ struct AppUpdatesTests {
         let third = AppUpdates(bundle: bundle, defaults: defaults)
         #expect(!third.launch())
         #expect(!third.started)
+    }
+
+    @Test func sparkleReportsWhenAQuitInstallsTheUpdate() {
+        let updates = AppUpdates()
+        #expect(updates.responds(to: #selector(SPUUpdaterDelegate.updater(_:didExtractUpdate:))))
+        #expect(updates.responds(to: #selector(SPUUpdaterDelegate.updater(_:didAbortWithError:))))
+        #expect(updates.responds(to: #selector(SPUUpdaterDelegate.updater(_:userDidMake:forUpdate:state:))))
+        for (code, ends) in [(SUError.validationError, true), (.installationError, true), (.noUpdateError, false),
+                             (.downloadError, false)] {
+            #expect(AppUpdates.endsInstaller(NSError(domain: SUSparkleErrorDomain, code: Int(code.rawValue))) == ends)
+        }
+    }
+
+    /// Updates whose installer waits for the app to exit, with the answers to give and what happened.
+    @MainActor private final class Quits {
+        let updates = AppUpdates()
+        var running = true, answer = true, questions = 0, quits = 0
+
+        init(installsAtExit: Bool = true) {
+            updates.installsAtExit = installsAtExit
+            // Weak: a wait can outlive its test.
+            updates.meetingRuns = { [weak self] in self?.running ?? false }
+            updates.asksToWait = { [weak self] in
+                self?.questions += 1
+                return self?.answer ?? false
+            }
+            updates.quit = { [weak self] in self?.quits += 1 }
+        }
+
+        func quit() -> Bool { updates.holdsQuit(checkingEvery: .milliseconds(5)) }
+        func settle() async throws { try await Task.sleep(for: .milliseconds(100)) }
+    }
+
+    @Test func aQuitWithAnUpdateWaitsForTheMeeting() async throws {
+        let app = Quits()
+        #expect(app.quit())
+        try await app.settle()
+        #expect(app.questions == 1 && app.quits == 0)
+        app.running = false
+        for _ in 0..<400 where app.quits == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        try await app.settle()
+        #expect(app.questions == 1 && app.quits == 1)
+        #expect(!app.quit(), "The quit it asked for goes ahead.")
+    }
+
+    /// Install and Relaunch with no meeting, cancelled by another question, then tried again while a meeting is saved.
+    @Test func aRetriedRelaunchWaitsForAMeetingStartedMeanwhile() {
+        let app = Quits()
+        app.running = false
+        #expect(!app.quit())
+        app.running = true
+        #expect(app.quit())
+        #expect(app.quit(), "Every attempt is held.")
+        #expect(app.questions == 2)
+    }
+
+    @Test func cancellingKeepsTheAppOpenAndEndsAnEarlierWait() async throws {
+        let app = Quits()
+        #expect(app.quit())
+        app.answer = false
+        #expect(app.quit())
+        app.running = false
+        try await app.settle()
+        #expect(app.questions == 2 && app.quits == 0)
+    }
+
+    @Test func aQuitWithNoUpdateWaitingAsksNothing() async throws {
+        let app = Quits(installsAtExit: false)
+        #expect(!app.quit())
+        try await app.settle()
+        #expect(app.questions == 0 && app.quits == 0)
     }
 }
