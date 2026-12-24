@@ -13,6 +13,27 @@ private func warning(_ code: RecorderWarningCode, _ message: String) -> Recorder
     .warn(RecorderWarning(code: code, message: message, since: RecorderMachine.placeholderDate))
 }
 
+/// A `SystemPowerMonitor` whose sleeps are reported as having begun `age` seconds before they were delivered. An event
+/// delivered to the monitor itself cannot be older than the Mac's uptime (`SystemPowerMonitor.deliver`), so on a Mac
+/// that has just started it could not stand for a long sleep.
+private struct EarlierSleeps: SystemPowerEvents {
+    let monitor: SystemPowerMonitor
+    let age: Double
+
+    func pendingEvents() -> [PowerEvent] { pendingTimedEvents().map(\.event) }
+    func pendingTimedEvents() -> [TimedPowerEvent] {
+        monitor.pendingTimedEvents().map { timed in
+            guard case .willSleep = timed.event else { return timed }
+            return TimedPowerEvent(timed.event, secondsAgo: timed.secondsAgo + age)
+        }
+    }
+    func allowPowerChange(token: Int) { monitor.allowPowerChange(token: token) }
+    func isLidOpen() -> Bool { monitor.isLidOpen() }
+    func observe() { monitor.observe() }
+    func attach() { monitor.attach() }
+    func detach() { monitor.detach() }
+}
+
 private func willSleepEvent(_ at: String, _ phase: String) -> RecorderEffect {
     .recordEvent(kind: MeetingEventKind.systemWillSleep, details: ["at": at, "phaseBeforeSleep": phase])
 }
@@ -413,13 +434,13 @@ extension RecorderEnvironmentLoopTests {
         let captures = FakeCaptureFactory([FakeCaptureScript(frames: FakeFrame.run(count: 3))])
         var dependencies = recorderDependencies(captures: captures, speech: speech.factory,
                                                 clock: ManualSessionClock(5))
-        dependencies.power = monitor
+        dependencies.power = EarlierSleeps(monitor: monitor, age: 1_200)
         let run = Task { @MainActor in
             try await RecordingWorkflow.run(.testing(root: temp.url), dependencies: dependencies)
         }
         #expect(await eventually { waiting.value })
         #expect(captures.captures.isEmpty, "Capture has not started yet.")
-        monitor.deliver(SystemPowerMonitor.systemWillSleep, argument: 12, nanosecondsAgo: 1_200_000_000_000)
+        monitor.deliver(SystemPowerMonitor.systemWillSleep, argument: 12)
         #expect(acknowledged.value == [12], "Speech setup does not hold the Mac awake.")
         monitor.deliver(SystemPowerMonitor.systemHasPoweredOn, argument: 0)
         gate.set(true)
