@@ -118,7 +118,8 @@ On the Mac that holds the Developer ID key, in its own session (not over SSH, so
 ```sh
 ./scripts/release.sh            # the next patch version, 1.0.2 → 1.0.3: opens its pull request
 ./scripts/release.sh minor      # 1.0.2 → 1.1.0; also major, or an exact version such as 1.2.0
-./scripts/release.sh 1.0.3 --notes ~/notes-1.0.3.md   # after that pull request is merged: tag, build, publish
+./scripts/release.sh 1.0.3 --notes ~/notes-1.0.3.md   # after that pull request is merged: tag, build, ask, publish
+./scripts/release.sh 1.0.3 --notes ~/notes-1.0.3.md --smoke-passed <sha>   # publish the build that was tried
 ./scripts/release.sh 1.0.3      # after a failure: resume (build again only if the build did not finish)
 ./scripts/release.sh 1.0.3 --no-publish       # tag and build without publishing
 ```
@@ -148,6 +149,19 @@ Then it tags the commit `vX`, pushes the tag, and runs `scripts/release-app.sh` 
 `DEVELOPER_ID`, `NOTARY_PROFILE`, and `BUILD` override those defaults. If the build or notarization fails after the
 tag is pushed, fix the cause and run it again with the same version: the tag exists, so it builds that tag without a
 new commit.
+
+Before anything is published, someone has to try that exact build. The script lists the owner-run items of `AGENTS.md`
+"Review and tests" with the DMG's path and SHA-256:
+
+- **In a terminal** it waits. Install the app from that DMG, go through the items, and type the first 12 or more
+  characters of the SHA-256, which the script shows. Any other answer stops it, unpublished.
+- **Without a terminal**, as when an agent runs it, it exits with an error, unpublished, and prints the command that
+  goes on: the same one with `--smoke-passed <sha>`. Run that once every item has passed.
+
+The confirmation belongs to the DMG file, not to the version. It is saved next to the DMG, so a later run that resumes
+publishing does not ask again; a DMG built again needs its own. If an item fails, do not confirm: fix the cause and
+release a new version, since the tag already names this one's source. No option publishes without the confirmation.
+Running the script again for a version published before it asked, or whose saved confirmation is gone, asks once.
 
 Then it publishes, each step skipped when it is already done, so a run that stopped can be run again with the same
 version. A finished build (the DMG stapled, and an appcast offering it that verifies with the Sparkle key) is not built
@@ -301,7 +315,8 @@ notices reproduce too. Apple's speech assets are downloaded by macOS. When a dep
 ## Publishing by hand
 
 `scripts/release.sh` does all of this. By hand, in this order (the site's publisher checks GitHub's digest for the
-DMG, so the GitHub release comes first):
+DMG, so the GitHub release comes first). Go through the owner-run items of `AGENTS.md` "Review and tests" on the app
+from that DMG before the first step; nothing asks for them here.
 
 1. Write a short changelog, its `## What's new` section in the Markdown the website accepts (above), and publish a
    GitHub release for the tag with the DMG, that changelog, its SHA-256, and the requirements:
