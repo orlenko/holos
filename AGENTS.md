@@ -180,23 +180,9 @@ This repository follows the shared
 [review and test process v0.3](https://github.com/orlenko/software-quality/blob/main/docs/process.md). This section
 supplies what that text asks each repository for.
 
-**Sensitive paths.** A change to one of these files is tier B. Until a tier script exists, match the changed files
-against this list. A `README.md` under these folders does not count.
-
-- Capture and storage: `Sources/HolosAudio/**`, `Sources/HolosStorage/**`,
-  `Sources/HolosCLI/{Record,RecordControl}.swift`,
-  `Sources/HolosMeeting/{Recorder*,Recording*,MeetingCapture,IndependentMeetingCapture}.swift`
-- Text insertion and keystrokes: `Sources/HolosDesktop/**`
-- Deletion: `Sources/HolosCLI/{SessionDelete,SessionCleanAudio}.swift`,
-  `Sources/HolosMeeting/BackgroundJobs/*{Cleanup,AudioCleanup}*.swift`,
-  `Sources/HolosContent/ReadingLibrary+Deletion.swift`, `Sources/HolosAppModel/ResultRetention.swift`,
-  `Sources/HolosWhisper/WhisperModels.swift`, `Sources/HolosDiarization/{FluidModels,ModelPaths,PinnedModels}.swift`,
-  `Sources/HolosSynthesis/{NaturalVoiceModels,NaturalVoicePackFiles}.swift`, `Sources/HolosLlama/TidyModelInstall.swift`
-- Updates: `Sources/HolosApp/HolosApp+Updates.swift`, `Sources/HolosAppModel/UpdateCheckConsent.swift`
-- Signing, release, dependency pins: `scripts/{release,release-app,build-app,build,stamp-build-info}.sh`,
-  `Resources/*.entitlements`, `Package.resolved`
-- Network: `Sources/HolosEvaluation/{Cloud*,EvalCloudCommand}.swift`, `Sources/HolosLlama/TidyModelInstall.swift`,
-  `Sources/HolosApp/Reading/NaturalVoiceDownload.swift`
+**Sensitive paths** (tier B) are in [`.github/tiers.txt`](.github/tiers.txt). The `pr-record` check matches the
+changed files against it and reads the record from the pull request's description, in the form the shared process
+gives.
 
 **Triggers.** A change is also tier B when it adds or changes work that runs on a timer, by polling or while the app
 is idle, or when it changes behaviour across sleep, wake, restart or update.

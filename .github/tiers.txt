@@ -1,0 +1,37 @@
+# Sensitive paths, read by the review-record check on every pull request
+# (https://github.com/orlenko/software-quality/blob/main/docs/process.md#checks).
+# B <glob>                a change to these files is tier B
+# skip <glob>             never raises a change to B
+# release <glob> <regex>  version-only when every changed line matches the regex
+# reviewer <name>         a name the record's `Reviewed:` lines may use
+# `*` stays in one folder, `**` crosses folders. An entry that matches no file fails the check.
+
+two-reviewers-for-B
+reviewer astra
+reviewer codex
+reviewer hostile-eyes
+
+skip **/README.md
+B Sources/HolosAudio/**
+B Sources/HolosStorage/**
+B Sources/HolosCLI/{Record,RecordControl}.swift
+B Sources/HolosMeeting/{Recorder*,Recording*,MeetingCapture,IndependentMeetingCapture,SessionRecoveryCommand,TranscriptRebuilder}.swift
+B Sources/HolosDesktop/**
+B Sources/HolosCLI/{SessionDelete,SessionCleanAudio}.swift
+B Sources/HolosMeeting/BackgroundJobs/*{Cleanup,AudioCleanup}*.swift
+B Sources/HolosContent/ReadingLibrary+Deletion.swift
+B Sources/HolosAppModel/ResultRetention.swift
+B Sources/HolosWhisper/WhisperModels.swift
+B Sources/HolosDiarization/{FluidModels,ModelPaths,PinnedModels,ParakeetModels,ParakeetPins}.swift
+B Sources/HolosPocket/PocketSpeechBackend.swift
+B Sources/HolosSynthesis/{NaturalVoiceModels,NaturalVoicePackFiles}.swift
+B Sources/HolosLlama/TidyModelInstall.swift
+B Sources/HolosApp/HolosApp+Updates.swift
+B Sources/HolosAppModel/UpdateCheckConsent.swift
+B scripts/{release,release-app,build-app,build,stamp-build-info}.sh
+release Resources/{App-Info,CLI-Info}.plist ^\s*(<key>CFBundle(ShortVersionString|Version)</key>)?\s*<string>[0-9.]+</string>\s*$
+release Sources/HolosCLI/Holos.swift ^\s*commandName: "voiceislocal", .*version: "[0-9.]+",\s*$
+B Resources/{*.entitlements,App-Info.plist}
+B Package.{resolved,swift}
+B Sources/HolosEvaluation/{Cloud*,EvalCloudCommand}.swift
+B Sources/HolosApp/Reading/NaturalVoiceDownload.swift
