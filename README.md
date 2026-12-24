@@ -621,8 +621,10 @@ audio. Speaker labels: 9 speakers.` `--no-transcribe` keeps only the saved phras
 `--no-postprocess` skips speaker labels, and `--force` rebuilds a transcript that
 was already rebuilt or a session that was not interrupted (a session whose
 transcription did not finish otherwise keeps the transcript saved when it stopped).
+An audio recording (Record Audio) stays audio only and gets its audio file; `--audio-file-only`
+makes just a missing file and leaves any transcript alone.
 Running it again changes nothing. It exits 0 when done, 3 when speaker labelling failed or was skipped for a
-reason other than missing speaker models, and 1 when recovery or the rebuild failed
+reason other than missing speaker models or the audio file could not be made, and 1 when recovery or the rebuild failed
 or some saved audio could not be recovered. It refuses while another Voice is Local process
 is working on the same session. A damaged line in a session's event journal is
 skipped, and `inspect`, `recover`, and `session list` say how many were skipped.

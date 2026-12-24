@@ -700,10 +700,9 @@ extension HolosAppDelegate: NSMenuDelegate {
         var forgetSamples = false
         switch action {
         case .transcribeRecording: return chooseAudioRecordingLanguage(summary)
+        case .createRecordingFile: return createRecordingFile(summary)
         case .recover:
-            guard confirm("Recover “\(name)”?",
-                          "Voice is Local indexes the saved audio, rebuilds the transcript from what was transcribed while recording, transcribes the rest, and labels speakers. Saved audio is never changed.",
-                          button: "Recover") else { return }
+            guard confirm("Recover “\(name)”?", Self.recoveryExplanation(summary), button: "Recover") else { return }
             arguments = ["session", "recover", path, "--json"]
             doing = "Recovering…"
         case .labelSpeakers:
@@ -926,7 +925,7 @@ extension HolosAppDelegate: NSMenuDelegate {
 
     private static func maintenanceCommand(_ action: MeetingsPane.Action) -> ReviewMaintenance.Command {
         switch action {
-        case .recover, .transcribeRecording: .recover
+        case .recover, .transcribeRecording, .createRecordingFile: .recover
         case .labelSpeakers: .labelSpeakers
         case .deleteAudio: .deleteAudio
         case .deleteMeeting: .deleteMeeting
@@ -1023,6 +1022,7 @@ extension HolosAppDelegate: NSMenuDelegate {
             }
             let title: String = switch (action, code) {
             case (.transcribeRecording, _): Self.recordingTranscriptTitle(name: name, code: code)
+            case (.createRecordingFile, _): Self.recordingFileTitle(name: name, code: code)
             case (.recover, 0): "Recovered “\(name)”."
             case (.recover, 3): "Recovered “\(name)”, with a warning."
             case (.recover, _): "Voice is Local could not recover “\(name)”."
@@ -1368,7 +1368,7 @@ extension HolosAppDelegate: NSMenuDelegate {
             UserDefaults.standard.set(Array(prompted), forKey: MeetingAppState.promptedKey)
             let alert = NSAlert()
             alert.messageText = "Voice is Local found an interrupted recording: \(Self.short(summary.displayTitle)) (\(MeetingFormat.clock(summary.savedSeconds)) saved)."
-            alert.informativeText = "Recover indexes its saved audio, rebuilds the transcript, and labels speakers. You can also recover it later from Meetings."
+            alert.informativeText = Self.recoveryExplanation(summary) + " You can also recover it later from Meetings."
             alert.addButton(withTitle: "Recover")
             alert.addButton(withTitle: "Later")
             NSApplication.shared.activate()

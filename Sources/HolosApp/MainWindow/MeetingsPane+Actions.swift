@@ -51,6 +51,18 @@ extension MeetingsPane {
             && summary.transcriptID == nil && !summary.transcriptRefused && !summary.audioDeleted && !isBusy(summary)
     }
 
+    /// A finished recording whose audio file is missing. An interrupted one gets its file from Recover.
+    func canCreateRecordingFile(_ summary: SessionSummary) -> Bool {
+        summary.isAudioRecording && !summary.hasAudioRecordingFile && !summary.audioDeleted && summary.chunkCount > 0
+            && [.audioOnly, .recovered].contains(summary.state) && !MeetingActionPolicy.isLive(summary)
+            && !isBusy(summary)
+    }
+
+    @objc func createRecordingFileItem(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? String else { return }
+        rowAction(.createRecordingFile, sessionID: id)
+    }
+
     @objc func transcribeRecordingItem(_ item: NSMenuItem) {
         guard let id = item.representedObject as? String else { return }
         rowAction(.transcribeRecording, sessionID: id)
@@ -64,6 +76,7 @@ extension MeetingsPane {
     func addAudioRecordingItems(to menu: NSMenu, summary: SessionSummary) {
         let actions = rowActions(summary)
         for (kind, selector) in [(MeetingRowActionsView.Kind.transcribeRecording, #selector(transcribeRecordingItem)),
+                                 (.createRecordingFile, #selector(createRecordingFileItem)),
                                  (.revealRecording, #selector(revealRecordingItem))] where actions.contains(kind) {
             let item = NSMenuItem(title: kind.title, action: selector, keyEquivalent: "")
             item.target = self

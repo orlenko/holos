@@ -21,7 +21,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class MeetingsPane: NSViewController, NSTableViewDataSource, NSTableViewDelegate,
     @preconcurrency QLPreviewPanelDataSource, QLPreviewPanelDelegate, MainSectionContent {
-    enum Action { case recover, transcribeRecording, labelSpeakers, deleteAudio, deleteMeeting }
+    enum Action { case recover, transcribeRecording, createRecordingFile, labelSpeakers, deleteAudio, deleteMeeting }
 
     private enum Row {
         case group(String)
@@ -914,7 +914,7 @@ final class MeetingsPane: NSViewController, NSTableViewDataSource, NSTableViewDe
             switch action {
             case .deleteMeeting: bulkAction = .deleteMeeting
             case .deleteAudio: bulkAction = .deleteAudio
-            case .recover, .transcribeRecording, .labelSpeakers:
+            case .recover, .transcribeRecording, .createRecordingFile, .labelSpeakers:
                 NSSound.beep()
                 return
             }

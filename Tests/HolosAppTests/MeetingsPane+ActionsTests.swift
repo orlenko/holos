@@ -99,6 +99,38 @@ struct MeetingsPaneActionsTests {
         #expect(pane.rowActions(summary).contains(.revealRecording))
     }
 
+    @Test func onlyAFinishedRecordingWithoutItsFileOffersToCreateIt() throws {
+        let temp = try TemporaryDirectory("meeting-create-recording-file")
+        defer { temp.remove() }
+        var invoked: String?
+        let (_, pane) = try LiveMeetingViewTests.meetings(size: .init(width: 780, height: 560), root: temp.url) {
+            action, summary in if action == .createRecordingFile { invoked = summary.id }
+        }
+        let recording = SessionSummary(id: "recording", directory: temp.url, name: "Recording",
+            createdAt: .now, source: .microphone, state: .audioOnly, manifestStatus: ArchiveStatus.audioOnly,
+            chunkCount: 1, liveness: .exited, isAudioRecording: true)
+        pane.show([recording], people: [:], freeBytes: nil)
+        #expect(pane.rowActions(recording).contains(.createRecordingFile))
+        #expect(!pane.rowActions(recording).contains(.revealRecording))
+        pane.fill(NSMenu(), clickedRow: try #require(pane.rowIndex(of: recording.id)))
+        #expect(pane.selectionMenu()?.items.map(\.title).contains("Create Audio File") == true)
+        pane.rowAction(.createRecordingFile, sessionID: recording.id)
+        #expect(invoked == recording.id)
+        let changes: [(String, (inout SessionSummary) -> Void)] = [
+            ("it has its file", { $0.hasAudioRecordingFile = true }),
+            ("it is a meeting", { $0.isAudioRecording = false }),
+            ("its audio is deleted", { $0.audioDeleted = true }),
+            ("it has no audio", { $0.chunkCount = 0 }),
+            ("Recover makes the file", { $0.state = .interrupted }),
+            ("its recorder still saves it", { $0.liveness = .processing }),
+        ]
+        for (reason, change) in changes {
+            var other = recording
+            change(&other)
+            #expect(!pane.rowActions(other).contains(.createRecordingFile), "\(reason)")
+        }
+    }
+
     @Test func anOpenMeetingKeepsItsAdvancedActionsWhenItsTitleLeavesTheSearch() throws {
         let temp = try TemporaryDirectory("meeting-menu-search")
         defer { temp.remove() }

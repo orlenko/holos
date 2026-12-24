@@ -1750,8 +1750,13 @@ Audio panel when the recording also needs computer sound.
 
 The file lives in the recording's session, under `audio/Recording.m4a`. Delete Audio and Delete
 Meeting remove it along with the original audio. Automatic meeting audio cleanup leaves saved
-recordings alone, including after transcription. If the file could not be made, Voice is Local
-keeps the original chunks and can still transcribe them.
+recordings alone, including after transcription and while the file is missing. If the file could not
+be made, Voice is Local keeps the original chunks and can still transcribe them, and **Create Audio
+File** in the row’s ··· menu makes it from them.
+
+A recording cut short by a crash or a power loss is offered for recovery like a meeting. Recover keeps
+it as an audio-only recording and makes its file; nothing is transcribed until **Transcribe Recording…**
+is chosen.
 
 ### Meetings list
 

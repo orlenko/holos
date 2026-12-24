@@ -44,6 +44,7 @@ struct AudioRecordingFileTests {
         #expect(!SessionDeepTranscribeCommand.canTranscribeAutomatically(session: outcome.directory))
         let manifest = try SessionArchive.readManifest(at: outcome.directory)
         #expect(Set(manifest.chunks.map(\.track)) == ["mic", "system"])
+        #expect(try SessionFiles.meetingInfo(session: outcome.directory, manifest: manifest).audioRecording == true)
         if blocksPublication {
             let warning = try #require(outcome.audioFileWarning)
             #expect(try RecorderChannel.readStatus(session: outcome.directory)?.exit?.message == warning)
