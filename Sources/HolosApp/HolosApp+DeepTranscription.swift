@@ -153,21 +153,6 @@ extension HolosAppDelegate {
         scheduleBackgroundJobs()
     }
 
-    /// Whether the meeting state leaves no room for a pass: a meeting starting, recording, or saving, one that
-    /// failed while its recorder may still be capturing or post-processing, or a recorder the app launched that has
-    /// not exited, even without a session folder (`MeetingController.recorderMayStillRun`, as a start checks it).
-    func meetingIsBusy(_ state: MeetingState) -> Bool {
-        if meeting.controller?.recorderMayStillRun() == true { return true }
-        switch state {
-        case .idle: return false
-        case .failed(let sessionID, _):
-            guard let sessionID, let root = meeting.controller?.root,
-                  let directory = try? SessionLocator.resolve(sessionID, root: root) else { return false }
-            return [.capturing, .processing].contains(RecorderChannel.liveness(session: directory))
-        default: return true
-        }
-    }
-
     // MARK: - Queue
 
     /// After a meeting is saved and its own post-processing ended: queued when the setting is on, the model

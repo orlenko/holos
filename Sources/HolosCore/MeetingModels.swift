@@ -210,17 +210,23 @@ public struct MeetingInfo: Codable, Sendable, Equatable {
     /// docs/meeting/titles-summaries.md §4.17); the manifest's name is an optional compatibility copy. Nil until a rename: the
     /// manifest's name is the meeting's.
     public var name: String?
+    /// Made by Record Audio: it is kept as audio with one shareable file and transcribed only when the user asks, also
+    /// after an interruption (docs/design.md "Audio recordings"). False for other recordings made without a
+    /// transcript; nil for a meeting, and in sessions older than the field (`AudioRecordingFile.isAudioRecording`).
+    public var audioRecording: Bool?
 
     public init(schemaVersion: Int = 1, sessionID: String, mode: MeetingMode, othersInRoom: Bool,
                 applicationBundleID: String? = nil, origin: MeetingOrigin = .recorded,
                 importedFileName: String? = nil, expectedSpeakers: Int? = nil, createdAt: Date = Date(),
-                languages: [String]? = nil, nameSource: MeetingNameSource? = nil, name: String? = nil) {
+                languages: [String]? = nil, nameSource: MeetingNameSource? = nil, name: String? = nil,
+                audioRecording: Bool? = nil) {
         self.schemaVersion = schemaVersion; self.sessionID = sessionID; self.mode = mode
         self.othersInRoom = othersInRoom; self.applicationBundleID = applicationBundleID
         self.origin = origin; self.importedFileName = importedFileName
         self.expectedSpeakers = expectedSpeakers; self.createdAt = createdAt; self.languages = languages
         self.nameSource = nameSource
         self.name = name
+        self.audioRecording = audioRecording
     }
 
     /// Settings assumed for archives created before meeting.json existed.

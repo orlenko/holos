@@ -113,6 +113,8 @@ public struct SessionSummary: Codable, Sendable, Equatable, Identifiable {
     public var generatedSummary: MeetingSummaryRecord? = nil
     /// The shareable M4A is available, even if the recording also has a transcript. Not part of the CLI JSON.
     public var hasAudioRecordingFile = false
+    /// Made by Record Audio (`AudioRecordingFile.isAudioRecording`).
+    public var isAudioRecording = false
 
     /// Every field but `generatedSummary`, which holds what the meeting was about: `session list --json` and anything
     /// else that encodes the catalog stay metadata only (summary.json and `session summarize --json` carry it).
@@ -155,7 +157,8 @@ public struct SessionSummary: Codable, Sendable, Equatable, Identifiable {
                 languageWork: LanguageWork? = nil, nameSource: MeetingNameSource? = nil,
                 generatedSummary: MeetingSummaryRecord? = nil, metadataProblem: String? = nil,
                 exportsProblem: String? = nil, jobInProgress: String? = nil, summaryProblem: String? = nil,
-                manifestName: String? = nil, hasAudioRecordingFile: Bool = false) {
+                manifestName: String? = nil, hasAudioRecordingFile: Bool = false,
+                isAudioRecording: Bool = false) {
         self.id = id; self.directory = directory; self.name = name; self.createdAt = createdAt
         self.source = source; self.origin = origin; self.state = state; self.manifestStatus = manifestStatus
         self.savedSeconds = savedSeconds; self.chunkCount = chunkCount; self.transcriptID = transcriptID
@@ -173,6 +176,7 @@ public struct SessionSummary: Codable, Sendable, Equatable, Identifiable {
         self.summaryProblem = summaryProblem
         self.manifestName = manifestName ?? name
         self.hasAudioRecordingFile = hasAudioRecordingFile
+        self.isAudioRecording = isAudioRecording
     }
 }
 
@@ -287,7 +291,10 @@ public enum SessionCatalog {
             jobInProgress: jobInProgress(jobState ?? DeepTranscriptionLock.state(), sessionID: manifest.id),
             summaryProblem: summaryRead.problem,
             manifestName: manifest.name,
-            hasAudioRecordingFile: (try? AtomicFile.openForReading(SessionPaths.audioRecording(session))) != nil)
+            hasAudioRecordingFile: AudioRecordingFile.exists(session: session),
+            isAudioRecording: AudioRecordingFile.isAudioRecording(
+                meeting, status: status, locale: manifest.locale,
+                transcribedOnRequest: AudioRecordingFile.transcribedOnRequest(session: session)))
     }
 
     /// What the background-job lock says runs on meeting `sessionID`: a summary, a final transcript or an echo analysis

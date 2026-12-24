@@ -347,6 +347,7 @@ private final class ControllerHeartbeat {
         return
     }
     #expect(!exists(controller.sessionURL(id)), "The recorder has not created its session yet.")
+    #expect(controller.worksOnMeeting, "The recorder still runs.")
     let error = #expect(throws: HolosError.self) {
         try controller.start(MeetingStartSettings(name: "Again", source: .microphone))
     }
@@ -640,6 +641,37 @@ private final class ControllerHeartbeat {
     // The child's exit afterwards changes nothing.
     launcher.exit(code: 0, logTail: nil)
     #expect(controller.state == .idle)
+}
+
+/// What holds an update back (`AppUpdates.meetingRuns`): a child recorder from its launch until it is gone, and a
+/// command the app runs on a meeting.
+@Test @MainActor func aChildRecorderWorksOnItsMeetingUntilItExits() async throws {
+    let temp = try TemporaryDirectory("controller", permissions: 0o700)
+    defer { temp.remove() }
+    let launcher = FakeRecorderLauncher()
+    let controller = makeController(root: temp.url, launcher: launcher, probe: ControllerProbe())
+    defer { controller.stopMonitoring() }
+    #expect(!controller.worksOnMeeting)
+    try controller.start(MeetingStartSettings(name: "Council meeting", source: .microphone))
+    #expect(controller.worksOnMeeting)
+    let id = try #require(launcher.launches.first?.sessionID)
+    let archive = try liveSession(in: temp.url, id: id)
+    for phase in [RecorderPhase.recording, .stopping, .transcribing, .postprocessing] {
+        try AtomicFile.writeJSON(meetingStatus(id, phase: phase), to: SessionPaths.status(archive.directory))
+        controller.poll()
+        #expect(controller.worksOnMeeting, "\(phase)")
+    }
+    try await archive.finish(status: ArchiveStatus.complete)
+    let exit = RecorderExit(archiveStatus: ArchiveStatus.complete, reason: .requested, postprocessing: .succeeded)
+    try AtomicFile.writeJSON(meetingStatus(id, phase: .exited, exit: exit), to: SessionPaths.status(archive.directory))
+    controller.poll()
+    #expect(controller.state == .idle && controller.worksOnMeeting, "Its process has not ended.")
+    launcher.exit(code: 0, logTail: nil)
+    #expect(await eventually { !controller.worksOnMeeting })
+    #expect(controller.beginUsing(id, for: "Labelling speakers…"))
+    #expect(controller.worksOnMeeting && !controller.isBusy)
+    controller.endUsing(id)
+    #expect(!controller.worksOnMeeting)
 }
 
 /// A recording whose post-processing ran to its end, even with a warning (partial), and saved labels that load is

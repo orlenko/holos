@@ -201,12 +201,13 @@ final class MeetingTableRowView: NSTableRowView {
 @MainActor
 final class MeetingRowActionsView: NSTableCellView, IdentifiedCell {
     enum Kind: CaseIterable {
-        case open, transcribeRecording, revealRecording, view, compare, copyPath, deleteAudio, deleteMeeting
+        case open, transcribeRecording, createRecordingFile, revealRecording, view, compare, copyPath, deleteAudio, deleteMeeting
 
         var title: String {
             switch self {
             case .open: "Open"
             case .transcribeRecording: "Transcribe Recording…"
+            case .createRecordingFile: "Create Audio File"
             case .revealRecording: "Show Audio File in Finder"
             case .view: "View Transcript"
             case .compare: "Compare Recognition…"
@@ -220,6 +221,7 @@ final class MeetingRowActionsView: NSTableCellView, IdentifiedCell {
             switch self {
             case .open: "Opens the meeting, where you name its speakers and correct the transcript."
             case .transcribeRecording: "Makes a transcript on this Mac and keeps the recording."
+            case .createRecordingFile: "Makes the shareable M4A audio file, which could not be made before."
             case .revealRecording: "Selects the shareable M4A audio file in Finder."
             case .view: "Opens the Markdown transcript in your Markdown app."
             case .compare: "Compares the current words with Parakeet Ultra on the saved audio."
@@ -314,7 +316,9 @@ final class MeetingRowActionsView: NSTableCellView, IdentifiedCell {
         menu.autoenablesItems = false
         let action = onAction
         for kind in Kind.allCases where kind != .open {
-            if (kind == .transcribeRecording || kind == .revealRecording), !enabled.contains(kind) { continue }
+            if [.transcribeRecording, .createRecordingFile, .revealRecording].contains(kind), !enabled.contains(kind) {
+                continue
+            }
             if kind == .deleteAudio { menu.addItem(.separator()) }
             let choice = MenuChoice { action?(kind) }
             let item = NSMenuItem(title: kind.title, action: #selector(MenuChoice.chosen), keyEquivalent: "")

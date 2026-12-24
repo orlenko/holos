@@ -4,7 +4,7 @@
 # signs, and notarizes the DMG with scripts/release-app.sh, and publishes it: the GitHub release, voiceislocal.com
 # (the site's scripts/publish-release.sh), and the Homebrew cask.
 #
-#   scripts/release.sh [patch|minor|major|<version>] [--notes FILE] [--no-publish]
+#   scripts/release.sh [patch|minor|major|<version>] [--notes FILE] [--no-publish | --smoke-passed SHA]
 #
 # patch (the default), minor, or major raises the version in Resources/App-Info.plist and opens the pull request.
 # <version> opens it too, unless origin/main already has that version: then the commit that set it is tagged
@@ -18,9 +18,15 @@
 # --notes FILE: the release's "## What's new" section in Markdown; the GitHub release adds the install steps and the
 # SHA-256. Needed unless the GitHub release v<version> exists. --no-publish stops after the build.
 #   SITE_PUBLISHER  the site's publisher; default ../voiceislocal.com/scripts/publish-release.sh next to this clone.
+# Nothing is published until someone who tried the finished DMG confirms its smoke check (AGENTS.md "Review and
+# tests", the owner-run items): in a terminal the script lists the items and asks for the start of the DMG's SHA-256;
+# without one it stops and prints the command that goes on. --smoke-passed SHA: that confirmation, the first 12 or more
+# characters of the SHA-256. It is kept next to the DMG and counts for that file only, so a run that resumes publishing
+# does not ask again, and a new build does.
 # A new version starts from a clean main that matches origin/main. The version commit changes only the three
 # version lines (both Info.plists and `voiceislocal --version`) and goes to main through a pull request on
-# release/v<version>, which any merge method may merge. Run it in the Mac's own session, not over SSH, so the keychain
+# release/v<version>, which any merge method may merge. The second run tags only a version commit that lacks nothing
+# origin/main has and whose checks (`required_checks`) succeeded on GitHub. Run it in the Mac's own session, not over SSH, so the keychain
 # can ask for the signing key. See docs/release.md.
 set -eu
 
@@ -31,6 +37,7 @@ usage() {
 request="patch"
 notes=
 publish=yes
+smoke_passed=
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--help) usage; exit 0 ;;
@@ -41,6 +48,11 @@ while [ $# -gt 0 ]; do
             shift 2
             ;;
         --no-publish) publish=no; shift ;;
+        --smoke-passed)
+            [ -n "${2:-}" ] || { printf "release: --smoke-passed needs the start of the DMG's SHA-256.\n" >&2; exit 1; }
+            smoke_passed=$2
+            shift 2
+            ;;
         -*) printf 'release: unknown option %s\n' "$1" >&2; exit 1 ;;
         *)
             [ -z "${request_given:-}" ] \
@@ -51,6 +63,8 @@ while [ $# -gt 0 ]; do
             ;;
     esac
 done
+[ -z "$smoke_passed" ] || [ "$publish" = yes ] \
+    || { printf 'release: --smoke-passed is for publishing; leave out --no-publish.\n' >&2; exit 1; }
 cd "$(dirname "$0")/.."
 
 fail() {
@@ -139,6 +153,7 @@ elif is_version "$request" && [ "$request" = "$merged_version" ]; then
     version_commit=$(git log -1 --format=%H -F \
         -S "<key>CFBundleShortVersionString</key><string>$version</string>" origin/main -- "$app_plist")
     [ -n "$version_commit" ] || fail "No commit on origin/main sets the version to $version."
+    check_version_commit
     git tag -a "v$version" -m "Voice is Local $version" "$version_commit"
     step "Pushing v$version ($(git rev-parse --short "$version_commit"))"
     git push --quiet origin "v$version"
@@ -147,8 +162,8 @@ elif is_version "$request" && [ "$request" = "$merged_version" ]; then
 else
     command -v gh >/dev/null || fail "The GitHub CLI (gh) opens the version pull request; install it first."
     [ "$start_branch" = main ] || fail "Switch to main first (git switch main)."
-    [ -z "$notes" ] && [ "$publish" = yes ] \
-        || fail "--notes and --no-publish are for the second run, which builds; this run only opens the version pull request."
+    [ -z "$notes" ] && [ "$publish" = yes ] && [ -z "$smoke_passed" ] \
+        || fail "--notes, --no-publish and --smoke-passed are for the second run, which builds; this run only opens the version pull request."
     [ -z "$(git rev-list origin/main..HEAD)" ] || fail "main has commits origin/main lacks; push or drop them first."
     git merge --quiet --ff-only origin/main
 
@@ -195,15 +210,15 @@ else
     git push --quiet origin "$branch"
     git switch --quiet main
     body="The version commit for Voice is Local $version: the three version lines, nothing else. Once it is merged,
-\`scripts/release.sh $version\` on the release Mac tags it and builds the release."
+\`scripts/release.sh $version\` on the release Mac tags it and builds the release.
+
+Tier: Release; triggers: none"
     gh pr create --base main --head "$branch" --title "Set the version to $version" --body "$body" \
         || fail "Opening the pull request failed; $branch is pushed, so open it by hand."
     printf '\nMerge the pull request, then run scripts/release.sh %s to tag and build %s.\n' "$version" "$version"
     exit 0
 fi
 
-release_dir=$PWD/build/release
-dmg=$release_dir/VoiceIsLocal-$version.dmg
 # A plain assignment, so a gh failure stops the script under set -e.
 # With --no-publish too: a rebuild would delete a published DMG and its signed appcast.
 published_digest=$(github_dmg_digest)
@@ -219,6 +234,7 @@ else
     built || fail "The build did not leave a stapled $dmg and an appcast offering it."
 fi
 [ "$publish" = yes ] || { printf '\nNot published (--no-publish).\n'; exit 0; }
+confirm_smoke
 publish_github
 publish_site
 publish_cask
@@ -228,8 +244,69 @@ printf '\nVoice is Local %s is published: GitHub, voiceislocal.com, and the Home
 app_repo=orlenko/holos
 site_publisher=${SITE_PUBLISHER:-$(cd .. && pwd)/voiceislocal.com/scripts/publish-release.sh}
 
+# Jobs of this repository's .github/workflows/ci.yml that must have succeeded on a commit before it is tagged.
+required_checks="checks tests"
+# Jobs of orlenko/homebrew-tap's workflow that must have succeeded on a cask change before it is merged.
+tap_checks="build-test audit"
+
+# unmet_checks REPO COMMIT "NAME...": a line for each check whose latest run on COMMIT did not succeed, saying why
+# ("tests: failure", "tests: still running", "tests: no run"). Nothing when all did.
+unmet_checks() {
+    check_runs=$(gh api "repos/$1/commits/$2/check-runs?per_page=100" --jq '
+        .check_runs | map(select(.app.slug == "github-actions")) | sort_by(.started_at)[]
+        | "\(.name) \(if .status == "completed" then .conclusion else "still running" end)"') || return 1
+    for check in $3; do
+        result=$(printf '%s\n' "$check_runs" | sed -n "s/^$check //p" | tail -1)
+        [ "$result" = success ] || printf '%s: %s\n' "$check" "${result:-no run}"
+    done
+}
+
+# The version commit is what gets tagged and built, so it must have everything origin/main has, and have passed.
+check_version_commit() {
+    if ! git diff --quiet "$version_commit" origin/main; then
+        fail "origin/main has changes the commit that set version $version ($(git rev-parse --short "$version_commit")) lacks, so this release would leave them out:
+$(git log --oneline --no-merges "$version_commit..origin/main")
+Nothing was tagged. To include them, open the next version (scripts/release.sh patch) and release that one."
+    fi
+    unmet=$(unmet_checks "$app_repo" "$version_commit" "$required_checks") \
+        || fail "Reading the checks of $version_commit from GitHub failed (above); nothing was tagged."
+    [ -z "$unmet" ] || fail "The checks on the commit that set version $version ($version_commit) have not all succeeded:
+$unmet
+Nothing was tagged. Run this again once they succeed: https://github.com/$app_repo/commit/$version_commit/checks"
+}
+
+# Waits until the tap's checks succeeded on cask commit $1: 2 minutes for them to appear, 30 for them to end.
+wait_for_tap_checks() {
+    tries=0
+    while :; do
+        unmet=$(unmet_checks orlenko/homebrew-tap "$1" "$tap_checks") \
+            || fail "Reading the cask pull request's checks failed (above); it is open and not merged. Run this again."
+        [ -n "$unmet" ] || return 0
+        ! printf '%s\n' "$unmet" | grep -qv -e ': no run$' -e ': still running$' \
+            || fail "The cask pull request's checks did not succeed, so it is open and not merged:
+$unmet"
+        tries=$((tries + 1))
+        case "$unmet" in
+            *": no run"*) [ "$tries" -lt 8 ] \
+                || fail "orlenko/homebrew-tap reported no checks for the cask pull request within 2 minutes, so it is open and not merged:
+$unmet
+See whether its workflow runs (https://github.com/orlenko/homebrew-tap/actions), then run this again." ;;
+        esac
+        [ "$tries" -lt 120 ] || fail "The cask pull request's checks have not ended after 30 minutes, so it is open and not merged:
+$unmet
+Run this again once they have."
+        [ "$tries" -ne 1 ] || printf "    waiting for the tap's checks\n"
+        sleep 15
+    done
+}
+
 # Before tagging or building: what publishing needs is here.
 check_publishing() {
+    release_dir=$PWD/build/release
+    dmg=$release_dir/VoiceIsLocal-$version.dmg
+    # Building now would make a DMG nobody has tried.
+    [ -z "$smoke_passed" ] || built \
+        || fail "--smoke-passed confirms a finished build, and $release_dir has none of $version. Run this without it to build."
     # Also without publishing: gh tells whether the DMG is already on GitHub, which must never be rebuilt.
     command -v gh >/dev/null || fail "The GitHub CLI (gh) is needed to build and publish a release; install it first."
     [ "$publish" = yes ] || return 0
@@ -275,21 +352,68 @@ built() {
     "$sparkle_bin/sign_update" --verify "$release_dir/appcast.xml" >/dev/null
 }
 
+# The DMG's SHA-256, or a failure: an empty or cut one must never be compared or published. Callers add `|| exit 1`,
+# since the failure ends only the $(...) it runs in.
 dmg_sha() {
-    shasum -a 256 "$dmg" | awk '{print $1}'
+    line=$(shasum -a 256 "$dmg") || fail "Computing the SHA-256 of $dmg failed; stopped before publishing anything more."
+    line=${line%% *}
+    case "$line" in *[!0-9a-f]*) line= ;; esac
+    [ "${#line}" -eq 64 ] || fail "shasum gave no SHA-256 for $dmg; stopped before publishing anything more."
+    printf '%s\n' "$line"
+}
+
+# Stops unless someone who tried this DMG confirmed its smoke check, now or in an earlier run. The confirmation is the
+# DMG's SHA-256: a tag can be built twice, so neither the version nor the commit says which build was tried.
+confirm_smoke() {
+    confirmed=$release_dir/VoiceIsLocal-$version-smoke-passed
+    sha=$(dmg_sha) || exit 1
+    if [ -z "$smoke_passed" ]; then
+        [ "$(cat "$confirmed" 2>/dev/null)" != "$sha" ] || return 0
+        step "Smoke check of Voice is Local $version, before anything is published"
+        # The list has one home, AGENTS.md; origin/main's, so a list this cannot find is fixed without a new version.
+        items=$(git show origin/main:AGENTS.md \
+            | awk '/^Owner-run items/ { on = 1 } on && /^(\*\*|#)/ { exit } on { print ($0 == "" ? "" : "    " $0) }')
+        printf '%s\n' "$items" | grep -q '^    1\. ' \
+            || fail "AGENTS.md on origin/main has no \"Owner-run items\" list to show; nothing is published."
+        printf '%s\n\n    DMG:     %s\n    SHA-256: %s\n\n' "$items" "$dmg" "$sha"
+        short=$(printf '%.12s' "$sha")
+        if [ -t 0 ]; then
+            printf 'Install the app from this DMG and go through the items. Once all of them pass, type %s to publish: ' "$short"
+            read -r smoke_passed || true
+        fi
+        [ -n "$smoke_passed" ] || fail "Not published: nobody has confirmed the smoke check of this build, which is kept. Once every item passes on the app from this DMG, run:
+$(resume_command) --smoke-passed $short"
+        # The file may have been replaced while the question stood.
+        sha=$(dmg_sha) || exit 1
+    fi
+    [ "${#smoke_passed}" -ge 12 ] && [ "${sha#"$smoke_passed"}" != "$sha" ] \
+        || fail "Not published: '$smoke_passed' is not the start (12 characters or more) of this DMG's SHA-256, $sha. The smoke check must be of this build: $dmg"
+    printf '%s\n' "$sha" >"$confirmed" || fail "Not published: the confirmation could not be saved in $confirmed."
+}
+
+# This run's command, for a shell in any folder, with the settings publishing needs.
+resume_command() {
+    [ -z "${DEVELOPER_ID:-}" ] || printf 'DEVELOPER_ID=%s ' "$(quoted "$DEVELOPER_ID")"
+    [ -z "${SITE_PUBLISHER:-}" ] || printf 'SITE_PUBLISHER=%s ' "$(quoted "$SITE_PUBLISHER")"
+    printf '%s %s' "$(quoted "$PWD/scripts/release.sh")" "$version"
+    [ -z "$notes" ] || printf ' --notes %s' "$(quoted "$notes")"
+}
+quoted() {
+    printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
 
 # The GitHub release: the notes' "What's new", then how to install, with the DMG attached. A release an earlier run
 # left as a draft, or without the DMG, is finished here.
 publish_github() {
     step "GitHub release v$version"
+    sha=$(dmg_sha) || exit 1
     if github_release_exists; then
         digest=$(github_dmg_digest)
         if [ -z "$digest" ] || [ "$digest" = pending ]; then
             # Missing, or an upload an earlier run left unfinished.
             gh release upload "v$version" "$dmg" -R "$app_repo" --clobber \
                 || fail "Uploading the DMG to the GitHub release failed; run this again."
-        elif [ "$digest" != "sha256:$(dmg_sha)" ]; then
+        elif [ "$digest" != "sha256:$sha" ]; then
             fail "The GitHub release v$version has a different VoiceIsLocal-$version.dmg ($digest)."
         fi
         is_draft=$(gh release view "v$version" -R "$app_repo" --json isDraft --jq .isDraft) \
@@ -322,7 +446,7 @@ publish_github() {
 
 Needs macOS 27 or later, on Apple Silicon. Signed by Bjola Software Inc. and notarized by Apple.
 
-SHA-256: \`$(dmg_sha)\`
+SHA-256: \`$sha\`
 NOTES
     } >"$body"
     gh release create "v$version" "$dmg" -R "$app_repo" --verify-tag --title "Voice is Local $version" --notes-file "$body" \
@@ -339,7 +463,7 @@ publish_site() {
 # The Homebrew cask's version and sha256, through a pull request on orlenko/homebrew-tap, once the DMG is live.
 publish_cask() {
     step "Homebrew cask"
-    sha=$(dmg_sha)
+    sha=$(dmg_sha) || exit 1
     tap=$work/tap
     gh repo clone orlenko/homebrew-tap "$tap" -- --quiet || fail "Cloning orlenko/homebrew-tap failed."
     cask=$tap/Casks/voiceislocal.rb
@@ -366,7 +490,9 @@ publish_cask() {
         || gh pr create -R orlenko/homebrew-tap --base main --head "$branch" --title "voiceislocal $version" \
             --body "Bumps the cask to $version: the DMG is live at the cask's URL; sha256 $sha." >/dev/null \
         || fail "Opening the cask pull request failed; $branch is pushed."
-    gh pr merge "$branch" -R orlenko/homebrew-tap --squash --delete-branch >/dev/null \
+    cask_commit=$(git -C "$tap" rev-parse HEAD)
+    wait_for_tap_checks "$cask_commit"
+    gh pr merge "$branch" -R orlenko/homebrew-tap --squash --delete-branch --match-head-commit "$cask_commit" >/dev/null \
         || printf 'release: merging the cask pull request failed (above); checking the cask anyway.\n' >&2
     live=$(gh api repos/orlenko/homebrew-tap/contents/Casks/voiceislocal.rb --jq .content) \
         || fail "Reading the cask back from orlenko/homebrew-tap failed; run this again."

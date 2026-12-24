@@ -30,10 +30,14 @@ final class CorrectionsPane: NSViewController, NSTextFieldDelegate, MainSectionC
     private let learnButton = NSButton(title: "Learn Corrections", target: nil, action: nil)
     private let copyButton = NSButton(title: "Copy Text", target: nil, action: nil)
     private let lastButton = NSButton(title: "Last Dictation", target: nil, action: nil)
+    private lazy var actions = WrappingRowView(views: [learnButton, copyButton, lastButton])
     /// Last Dictation: puts the newest dictation since launch in the box, whatever it holds (what the menu bar's
     /// Correct Last Dictation… did); false, and the box untouched, when there is none. Without it the button is hidden.
     var onLoadLast: (() -> Bool)? {
-        didSet { lastButton.isHidden = onLoadLast == nil }
+        didSet {
+            lastButton.isHidden = onLoadLast == nil
+            actions.viewsChanged()
+        }
     }
     private let feedbackLabel = NSTextField(wrappingLabelWithString: "")
     private let listStack = NSStackView()
@@ -89,8 +93,6 @@ final class CorrectionsPane: NSViewController, NSTextFieldDelegate, MainSectionC
         lastButton.action = #selector(loadLast)
         lastButton.toolTip = "Put the newest dictation in the box, replacing what is there"
         lastButton.isHidden = true
-        let actions = NSStackView(views: [learnButton, copyButton, lastButton])
-        actions.spacing = 8
         feedbackLabel.font = .systemFont(ofSize: 12)
         feedbackLabel.textColor = .secondaryLabelColor
 
@@ -171,7 +173,7 @@ final class CorrectionsPane: NSViewController, NSTextFieldDelegate, MainSectionC
             stack.bottomAnchor.constraint(equalTo: document.bottomAnchor, constant: -18),
             document.widthAnchor.constraint(equalTo: content.contentView.widthAnchor),
         ])
-        for view in [transcriptScroll, feedbackLabel, listScroll, addRow, note, wordList] {
+        for view in [transcriptScroll, actions, feedbackLabel, listScroll, addRow, note, wordList] {
             view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
         view = content

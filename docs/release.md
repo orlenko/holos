@@ -118,7 +118,8 @@ On the Mac that holds the Developer ID key, in its own session (not over SSH, so
 ```sh
 ./scripts/release.sh            # the next patch version, 1.0.2 → 1.0.3: opens its pull request
 ./scripts/release.sh minor      # 1.0.2 → 1.1.0; also major, or an exact version such as 1.2.0
-./scripts/release.sh 1.0.3 --notes ~/notes-1.0.3.md   # after that pull request is merged: tag, build, publish
+./scripts/release.sh 1.0.3 --notes ~/notes-1.0.3.md   # after that pull request is merged: tag, build, ask, publish
+./scripts/release.sh 1.0.3 --notes ~/notes-1.0.3.md --smoke-passed <sha>   # publish the build that was tried
 ./scripts/release.sh 1.0.3      # after a failure: resume (build again only if the build did not finish)
 ./scripts/release.sh 1.0.3 --no-publish       # tag and build without publishing
 ```
@@ -135,12 +136,32 @@ since the last release tag. Otherwise it fast-forwards `main`, sets the version 
 checks that the change touches only those three lines. It commits "Set the version to X" on a new branch
 `release/vX`, pushes the branch, and opens a pull request for it with `gh`. Merge it by any method.
 
-The second run, given the version that `origin/main` now has, tags the newest commit on `origin/main` that changed
-the version line `vX`, pushes the tag, and runs `scripts/release-app.sh` with the identity, the
+The second run, given the version that `origin/main` now has, takes the newest commit on `origin/main` that changed
+the version line. It stops, and tags nothing, when:
+
+- `origin/main` has changes that commit lacks: the release would leave them out, so it lists them. Open the next
+  version to include them;
+- a job of `.github/workflows/ci.yml` (`checks`, `tests`) has not succeeded on that commit. A job still running
+  counts as not succeeded; wait for it and run the script again.
+
+Then it tags the commit `vX`, pushes the tag, and runs `scripts/release-app.sh` with the identity, the
 `voiceislocal-notary` profile, and `BUILD` set to the number of release tags (1.0.0 was build 1, 1.0.1 build 2).
 `DEVELOPER_ID`, `NOTARY_PROFILE`, and `BUILD` override those defaults. If the build or notarization fails after the
 tag is pushed, fix the cause and run it again with the same version: the tag exists, so it builds that tag without a
 new commit.
+
+Before anything is published, someone has to try that exact build. The script lists the owner-run items of `AGENTS.md`
+"Review and tests" with the DMG's path and SHA-256:
+
+- **In a terminal** it waits. Install the app from that DMG, go through the items, and type the first 12 or more
+  characters of the SHA-256, which the script shows. Any other answer stops it, unpublished.
+- **Without a terminal**, as when an agent runs it, it exits with an error, unpublished, and prints the command that
+  goes on: the same one with `--smoke-passed <sha>`. Run that once every item has passed.
+
+The confirmation belongs to the DMG file, not to the version. It is saved next to the DMG, so a later run that resumes
+publishing does not ask again; a DMG built again needs its own. If an item fails, do not confirm: fix the cause and
+release a new version, since the tag already names this one's source. No option publishes without the confirmation.
+Running the script again for a version published before it asked, or whose saved confirmation is gone, asks once.
 
 Then it publishes, each step skipped when it is already done, so a run that stopped can be run again with the same
 version. A finished build (the DMG stapled, and an appcast offering it that verifies with the Sparkle key) is not built
@@ -165,7 +186,9 @@ stops, run it again soon:
    app's update check does not offer the release yet. Do not work around this stop. Ask the owner (or the website's
    agent) to deploy the site, then run `./scripts/release.sh <version>` again; it finishes the site and then the cask.
 3. **Homebrew cask**: `version` and `sha256` of `Casks/voiceislocal.rb` in
-   [orlenko/homebrew-tap](https://github.com/orlenko/homebrew-tap), through a pull request it merges.
+   [orlenko/homebrew-tap](https://github.com/orlenko/homebrew-tap), through a pull request it merges once the
+   tap's `build-test` and `audit` jobs succeeded on it. When they fail, or none are reported within 2 minutes, the
+   script stops with the pull request open; run it again once the cause is fixed.
 
 `--no-publish` stops after the build (it still refuses to rebuild a version whose DMG is on GitHub). Without `--notes`, publishing needs the GitHub release to exist already; the
 script checks this, the `gh` CLI and the publisher before it tags or builds anything.
@@ -175,7 +198,8 @@ script checks this, the `gh` CLI and the publisher before it tags or builds anyt
 1. Set the version in `Resources/App-Info.plist` (or pass `VERSION` below), and the same version in
    `Resources/CLI-Info.plist` and in `voiceislocal --version` (`Sources/HolosCLI/Holos.swift`), which `VERSION`
    does not change; commit, and push.
-2. Tag that commit `v<version>` and push the tag before building:
+2. Once both jobs of `.github/workflows/ci.yml` succeeded on that commit, tag it `v<version>` and push the tag before
+   building:
 
    ```sh
    git tag v1.0.0
@@ -291,7 +315,8 @@ notices reproduce too. Apple's speech assets are downloaded by macOS. When a dep
 ## Publishing by hand
 
 `scripts/release.sh` does all of this. By hand, in this order (the site's publisher checks GitHub's digest for the
-DMG, so the GitHub release comes first):
+DMG, so the GitHub release comes first). Go through the owner-run items of `AGENTS.md` "Review and tests" on the app
+from that DMG before the first step; nothing asks for them here.
 
 1. Write a short changelog, its `## What's new` section in the Markdown the website accepts (above), and publish a
    GitHub release for the tag with the DMG, that changelog, its SHA-256, and the requirements:
@@ -326,6 +351,10 @@ The app updates itself with [Sparkle](https://sparkle-project.org) 2.10.0 (`Holo
 - **What it trusts.** The app accepts an appcast only with a valid signature (`SURequireSignedFeed`), and an update
   only when the DMG's EdDSA signature matches `SUPublicEDKey` (checked before the DMG is opened,
   `SUVerifyUpdateBeforeExtraction`) and the new app is signed with the same Developer ID.
+- **When it installs.** Sparkle's installer waits for the app to exit, whatever makes it quit. Not while a meeting is
+  recorded, saved or labelled: recorders and labelling run from the app's bundle after the app quits, and installing
+  would replace their files. A quit then asks whether to quit when the meeting is done, or not at all
+  (`AppUpdates.holdsQuit`). A crash or a forced quit cannot be held back.
 - **Local builds never check.** `scripts/build-app.sh` removes `SUFeedURL` from the build's Info.plist, so the app
   leaves Sparkle off and Settings shows the checkbox unavailable. They still bundle the framework, which the app
   links.

@@ -217,6 +217,10 @@ JSONEncoder's `"key" : value` spacing). Real embeddings are 256-dimensional.
 ```
 
 `nameSource` (docs/meeting/titles-summaries.md §4.17) is written since the meeting titles; older files have none.
+`audioRecording` is written for a session recorded without a transcript: true when Record Audio made it, false for
+`--record-only` alone. A file without it is a Record Audio recording when the manifest's language is the placeholder
+`en-US`, or the journal shows that Transcribe Recording replaced it, and status.json shows no track transcribed
+(`AudioRecordingFile.isAudioRecording`).
 
 #### vocabulary.json
 

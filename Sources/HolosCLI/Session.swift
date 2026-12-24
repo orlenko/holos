@@ -66,10 +66,12 @@ struct Session: AsyncParsableCommand {
                 Saved audio is never rewritten, and a torn journal is backed up before it is repaired. The \
                 transcript is rebuilt from the phrases live transcription saved; only the audio they do not cover \
                 is transcribed again. A session that was not interrupted, or was interrupted after it stopped \
-                capturing and saved its transcript, keeps that transcript unless --force is given. Running recover \
+                capturing and saved its transcript, keeps that transcript unless --force is given. A recording made \
+                with --record-only --export-audio stays audio only and gets its audio file, also when an earlier \
+                export failed; --recording-locale transcribes it. Running recover \
                 again changes nothing. Exits 0 when done (also when speaker models are not \
                 installed), 3 when the transcript was rebuilt but speaker labelling failed or was skipped for \
-                another reason (it is printed), and 1 when recovery or the rebuild failed or some saved audio \
+                another reason (it is printed) or the audio file could not be made, and 1 when recovery or the rebuild failed or some saved audio \
                 could not be recovered.
                 """)
         @Argument(help: "Path to an inactive .holos folder, or a session ID.") var path: String
@@ -80,6 +82,8 @@ struct Session: AsyncParsableCommand {
         var force = false
         @Option(help: "Transcribe a saved audio-only recording in this language, for example en-CA.")
         var recordingLocale: String?
+        @Flag(help: "Only make a recording's missing audio file; its transcript stays as it is.")
+        var audioFileOnly = false
         @Flag(help: ArgumentHelp(
             "Transcribe missed audio with today's word list, names and corrections, not the saved vocabulary.",
             discussion: "Only audio transcribed again uses it; saved phrases stay as heard. For this run only: "
@@ -131,7 +135,8 @@ struct Session: AsyncParsableCommand {
             }
             let request = SessionRecoveryCommand.Request(session: session, transcribe: !noTranscribe,
                                                          postProcess: !noPostprocess, force: force,
-                                                         vocabulary: vocabulary, recordingLocale: recordingLocale)
+                                                         vocabulary: vocabulary, recordingLocale: recordingLocale,
+                                                         audioFileOnly: audioFileOnly)
             let outcome = try await SessionRecoveryCommand.run(
                 request, voiceSamples: cliVoiceSamples, diarizer: noPostprocess ? nil : makeDiarizer(engineOverrides: [:]),
                 profiles: SpeakerProfileStore(),

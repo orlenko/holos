@@ -1,8 +1,22 @@
 import AVFAudio
 import Foundation
 import HolosCore
+import HolosTestSupport
 import Testing
 @testable import HolosSynthesis
+
+/// An American voice that is listed and also opens. The first use of a voice on a new Mac can replace it with one of
+/// another identifier, and for a moment the list still names the old one. Look it up for each render.
+@MainActor private func usableVoice() async throws -> VoiceDescriptor {
+    var voice: VoiceDescriptor?
+    _ = await eventually {
+        voice = NativeSpeechRenderer.voices().first {
+            $0.language == "en-US" && AVSpeechSynthesisVoice(identifier: $0.id) != nil
+        }
+        return voice != nil
+    }
+    return try #require(voice, "No American voice opens.")
+}
 
 @MainActor @Suite(.serialized) struct NativeSpeechRendererTests {
 @Test func voicesHaveStableIdentifiers() {
@@ -44,8 +58,8 @@ import Testing
 }
 
 @Test func nativeBufferExportProducesReadableAudio() async throws {
-    let voice = try #require(NativeSpeechRenderer.voices().first { $0.language == "en-US" })
     for ext in ["wav", "caf", "m4a"] {
+        let voice = try await usableVoice()
         let output = FileManager.default.temporaryDirectory
             .appendingPathComponent("holos-test-\(UUID().uuidString).\(ext)")
         defer { try? FileManager.default.removeItem(at: output) }
@@ -103,7 +117,7 @@ import Testing
     #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == [output.lastPathComponent])
 
     // The whole renderer, with a real voice, publishes the same way.
-    let voice = try #require(NativeSpeechRenderer.voices().first { $0.language == "en-US" })
+    let voice = try await usableVoice()
     let spoken = directory.appendingPathComponent("spoken.caf")
     let rendered = try await NativeSpeechRenderer(exclusiveRename: unsupported)
         .render(text: "Hello.", voiceIdentifier: voice.id, to: spoken)
